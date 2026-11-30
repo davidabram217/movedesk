@@ -7780,7 +7780,9 @@ document.getElementById('view-modal-footer').innerHTML=`
       // matching record is expected.
       const _isActiveStatus=!['Did not book','Booked','Completed'].includes(l.status);
       if(!_isActiveStatus)return '';
-      const _myBooked=(db.bookedJobs||[]).filter(j=>j.leadId===l.id);
+      // Unfinished (draft) bookings are left out (2026-11-30): starting a booking after a quote is
+      // accepted is the normal next step, not a stray record — the "Continue booking" button covers it.
+      const _myBooked=(db.bookedJobs||[]).filter(j=>j.leadId===l.id&&!j._draft);
       const _myCompletedById=(db.completedJobs||[]).filter(j=>j.leadId===l.id);
       const _key=(l.name||'').toLowerCase().trim()+'|'+(l.date||'');
       const _myCompletedByName=l.name&&l.date?(db.completedJobs||[]).filter(j=>((j.name||'').toLowerCase().trim()+'|'+(j.date||''))===_key&&!_myCompletedById.find(c=>c.id===j.id)):[];
