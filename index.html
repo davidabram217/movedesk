@@ -2724,6 +2724,7 @@ input[type=number]{-moz-appearance:textfield}
         <textarea id="qe-body" style="min-height:280px;font-family:'DM Mono',monospace;font-size:12px;line-height:1.7;resize:vertical" oninput="autoSaveQuoteEmail()"></textarea>
       </div>
       <div style="font-size:11.5px;color:var(--text3);margin-top:-8px;margin-bottom:8px">The quote link is included in the message above. Edit freely — the link will still work.</div>
+      <div id="qe-collected" style="font-size:11px;color:var(--text3)"></div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="closeModal('quote-email')">Cancel</button>
@@ -19652,7 +19653,7 @@ async function openQuoteGmail(){
     // Reset button state in case previous send failed
     const btn=document.querySelector('#modal-quote-email .btn-primary');
     if(btn){btn.disabled=false;btn.textContent='✉ Send Email';}
-    openModal('quote-email');
+    openModal('quote-email');try{const _c=_quoteEmailsCollected(),_el=document.getElementById('qe-collected');if(_el)_el.textContent=_c.n?'✍️ Quote emails collected so far: '+Object.entries(_c.by).map(([k,v])=>k+' '+v).join(' · ')+' — used later to draft emails in each person\u2019s style.':'✍️ Quote emails you send are now collected (with who sent them and the job type) to learn each person\u2019s style.';}catch(_){}
   },200);
 }
 
@@ -19721,7 +19722,7 @@ function resendQuoteEmail(quoteId){
   document.getElementById('qe-subject').value=(draft&&draft.subject)||'Your Move Estimate \u2014 CareMore Moving & Storage';
   document.getElementById('qe-body').value=(draft&&draft.body)||('Hi '+name+',\n\nPlease find your move estimate from CareMore Moving & Storage at the link below. If you have any questions or would like to confirm the booking please feel free to contact us anytime and we will be happy to help.\n\nView your quote here:\n'+quoteLink+'\n\nThank you,\nThe CareMore Team\n(415) 822-8547\nwww.caremoremoving.com');
   const btn=document.querySelector('#modal-quote-email .btn-primary');if(btn){btn.disabled=false;btn.textContent='\u2709 Send Email';}
-  openModal('quote-email');
+  openModal('quote-email');try{const _c=_quoteEmailsCollected(),_el=document.getElementById('qe-collected');if(_el)_el.textContent=_c.n?'✍️ Quote emails collected so far: '+Object.entries(_c.by).map(([k,v])=>k+' '+v).join(' · ')+' — used later to draft emails in each person\u2019s style.':'✍️ Quote emails you send are now collected (with who sent them and the job type) to learn each person\u2019s style.';}catch(_){}
 }
 function markQuoteEmailed(quoteId){const q=db.quotes.find(x=>x.id===quoteId);if(!q)return;_setQuoteEmailState(q,'emailed');saveDB();renderQuotes();showToast('\u2713 Marked as emailed');}
 function _quoteStatusBadge(q,cls){
@@ -19830,7 +19831,9 @@ async function sendQuoteEmail(){
     });
     const l=currentQuoteLeadId?db.leads.find(x=>x.id===currentQuoteLeadId):null;
     if(l){l.status='Estimate sent';l.estimateDate=new Date().toISOString().split('T')[0];if(q.sentBy&&!l.estimateSentBy)l.estimateSentBy=q.sentBy;if(q.estimateType)l.estimateType=q.estimateType;saveDB();renderLeads();}
-    _setQuoteEmailState(q,'emailed');window._qResendOnly=false;saveDB();renderQuotes();
+    try{_logQuoteEmail(q,l,{subject,body,via:'email'});}catch(_e){console.warn('quote email log',_e);}
+    _setQuoteEmailState(q,'emailed');window._qResendOnly=false;
+    saveDB();renderQuotes();
     showToast('✓ Quote email sent to '+to);
     closeModal('quote-email');
   }catch(e){
@@ -19842,6 +19845,7 @@ async function sendQuoteEmail(){
     if(_fq){_fq.status='sent';_fq.sentAt=new Date().toISOString().split('T')[0];_setQuoteEmailState(_fq,'gmail');saveDB();try{renderQuotes();}catch(_){}}
     const _fl=currentQuoteLeadId?db.leads.find(x=>x.id===currentQuoteLeadId):null;
     if(_fl){_fl.status='Estimate sent';_fl.estimateDate=new Date().toISOString().split('T')[0];if(_fq&&_fq.sentBy&&!_fl.estimateSentBy)_fl.estimateSentBy=_fq.sentBy;if(_fq&&_fq.estimateType)_fl.estimateType=_fq.estimateType;saveDB();renderLeads();}
+    try{_logQuoteEmail(_fq,_fl,{subject,body,via:'gmail'});saveDB();}catch(_e){}
     const url='https://mail.google.com/mail/?view=cm'
       +'&to='+encodeURIComponent(to)
       +'&cc='+encodeURIComponent(OFFICE_EMAIL)
@@ -19851,6 +19855,27 @@ async function sendQuoteEmail(){
   }
 }
 
+// ── Quote email collection (2026-11-30, owner unlock) ────────────────────────────────────────
+// Every quote email sent from MoveDesk is kept on its lead with who sent it and what kind of job it
+// was, so each person's own way of writing quote emails can later be learned per job type. A sent
+// quote is frozen on the server, so this lives on the lead (last 8 per lead), never on the quote.
+// Nothing about the email or the quote itself changes.
+function _logQuoteEmail(q,l,o){
+  if(!l||!o||!String(o.body||'').trim())return;
+  const d=((q&&q.days)||[])[0]||{};
+  const rec={id:uid(),at:new Date().toISOString(),by:String((q&&q.sentBy)||'').trim(),via:o.via||'email',quoteId:q?q.id:null,
+    resend:!!window._qResendOnly,subject:String(o.subject||'').slice(0,300),body:String(o.body||'').slice(0,6000),
+    jobType:(q&&(q.moveType||q.jobTypeLabel))||l.moveType||'',size:l.size||'',packing:l.packing||'',estimateType:(q&&q.estimateType)||l.estimateType||'',
+    days:((q&&q.days)||[]).length||1,multiDay:((q&&q.days)||[]).length>1,flatRate:!!(d.flatRate||(q&&q.flatRate)),
+    crew:Number(d.crew)||null,rate:Number(d.rate)||null,hrsMin:Number(d.hrsMin)||null,hrsMax:Number(d.hrsMax)||null,
+    storage:/storage/i.test(String((q&&q.moveType)||l.moveType||''))};
+  l.quoteEmails=(Array.isArray(l.quoteEmails)?l.quoteEmails:[]).concat(rec).slice(-8);
+}
+function _quoteEmailsCollected(){
+  const by={};let n=0;
+  (db.leads||[]).forEach(l=>(l.quoteEmails||[]).forEach(e=>{if(e.resend)return;n++;const k=e.by||'(no name)';by[k]=(by[k]||0)+1;}));
+  return {n,by};
+}
 function autoSaveQuoteEmail(){
   // Save current email edits so nothing is lost if the modal is closed. Kept on the lead, keyed by
   // quote id (2026-10-21) — the quote object is rebuilt by saveQuote and would drop it. Falls back
