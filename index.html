@@ -1480,7 +1480,7 @@ input[type=number]{-moz-appearance:textfield}
       <div id="bj-md-sched-grid" class="form-grid form-grid-2" style="margin-bottom:12px">
         <div class="form-group"><label>Confirmed date *</label><input type="date" id="bj-date"></div>
         <div class="form-group"><label>Arrival window</label><input type="text" id="bj-time" placeholder="e.g. 8:30–9:30am"></div>
-        <div class="form-group"><label>No. of movers</label><select id="bj-movers"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></div>
+        <div class="form-group"><label>No. of movers</label><select id="bj-movers"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option value="">Not set</option></select></div>
       </div>
 
       
@@ -9665,7 +9665,7 @@ function toggleBjMultiDay(){
   if(on&&!_bjDays.length){
     const d0=_bjBlankDay();
     d0.date=document.getElementById('bj-date').value||'';
-    d0.crew=document.getElementById('bj-movers').value||'3';
+    d0.crew=document.getElementById('bj-movers').value;   // may be '' (not set, 2026-11-30)
     d0.rate=document.getElementById('bj-rate-regular').value||'';
     d0.rateCash=document.getElementById('bj-rate-cash').value||'';
     d0.from=(document.getElementById('bj-from')||{}).value||'';
@@ -9729,7 +9729,7 @@ function bjDayChanged(i){
 }
 function renderBjDays(){
   const wrap=document.getElementById('bj-multiday-list');if(!wrap)return;
-  const moverOpts=[1,2,3,4,5,6,7,8];
+  const moverOpts=[1,2,3,4,5,6,7,8,''];   // '' = Not set (2026-11-30)
   const _ea=s=>String(s==null?'':s).replace(/"/g,'&quot;');
   wrap.innerHTML=_bjDays.map((d,i)=>{
     const flat=!!d.flatRate;
@@ -9740,7 +9740,7 @@ function renderBjDays(){
       +'</div>'
       +'<div class="form-grid form-grid-2">'
       +'<div class="form-group"><label>Date</label><input type="date" id="bjd-date-'+i+'" value="'+(d.date||'')+'" onchange="bjDayChanged('+i+')"></div>'
-      +'<div class="form-group"><label>Movers</label><select id="bjd-crew-'+i+'" onchange="bjDayChanged('+i+')">'+moverOpts.map(m=>'<option'+(String(d.crew)===String(m)?' selected':'')+'>'+m+'</option>').join('')+'</select></div>'
+      +'<div class="form-group"><label>Movers</label><select id="bjd-crew-'+i+'" onchange="bjDayChanged('+i+')">'+moverOpts.map(m=>m===''?'<option value=""'+(d.crew===''?' selected':'')+'>Not set</option>':'<option'+(String(d.crew)===String(m)?' selected':'')+'>'+m+'</option>').join('')+'</select></div>'
       +'<div class="form-group"><label>Arrival window</label><input type="text" id="bjd-arrival-'+i+'" value="'+_ea(d.arrivalWindow)+'" placeholder="e.g. 9–10am" onchange="bjDayChanged('+i+')"></div>'
       +'</div>'
       // Per-day addresses. Blank = use the job's main From/To, which covers the usual case where
@@ -9816,7 +9816,7 @@ function _renderBjQuoteDays(){
   const full=window._bjQuoteDaysFull||[];
   if(_bjKeptDays.length!==full.length)_bjKeptDays=full.map(()=>true);
   const firstKept=_bjKeptDays.findIndex(Boolean);
-  const moverOpts=[1,2,3,4,5,6,7,8];
+  const moverOpts=[1,2,3,4,5,6,7,8,''];   // '' = Not set (2026-11-30)
   const _ea=s=>String(s==null?'':s).replace(/"/g,'&quot;');
   el.innerHTML=full.map((d,i)=>{
     const kept=_bjKeptDays[i];
@@ -10505,7 +10505,7 @@ function buildCrewCoverSheet(j,l){
   const _cnote=_crewNote(j)||_crewNote((j.quoteDays&&j.quoteDays[0])||{});
   const crew=((j.crewDiff&&(j.crewLoad||j.crewUnload)&&String(j.crewLoad)!==String(j.crewUnload))
     ?((j.crewLoad||j.movers||'?')+' men for load / '+(j.crewUnload||j.movers||'?')+' for unload')
-    :((j.movers||'?')+' men'))+_cnote;
+    :(j.movers?j.movers+' men':''))+_cnote;   // no "? men" line when movers are deliberately not set (2026-11-30)
   const _sentBlk=n(j._sentDetailsBlock);
   if(_sentBlk){
     put('AS SENT TO CUSTOMER');
@@ -10530,9 +10530,9 @@ function buildCrewCoverSheet(j,l){
   if(j.flatRate&&Number(j.flatPrice)){
     put((n(j.flatDescription)||'Move services')+': '+_csMoney2(j.flatPrice)+' flat rate'
       +(Number(j.flatPriceCash)?' ('+_csMoney2(j.flatPriceCash)+' cash rate)':''));
-    put(crew);
+    if(crew)put(crew);
   }else if(Number(j.rateRegular)){
-    put(crew+' @ '+_csMoney2(j.rateRegular)+' per hour'
+    put((crew||'Crew')+' @ '+_csMoney2(j.rateRegular)+' per hour'
       +(Number(j.rateCash)?' ('+_csMoney2(j.rateCash)+' cash rate)':''));
     put('2 hour minimum');
   }
@@ -10712,9 +10712,9 @@ function _calHrsMax(j,day){
 function _calShortTitle(j,day,label){
   const first=String(j.name||'').trim().split(/\s+/)[0]||'Job';
   const men=day?(day.movers||day.crew||j.movers):j.movers;
-  const crew=(!day&&j.crewDiff)?(j.crewLoad||j.movers||'?')+'/'+(j.crewUnload||j.movers||'?'):(men||'?');
+  const crew=(!day&&j.crewDiff)?(j.crewLoad||j.movers||'?')+'/'+(j.crewUnload||j.movers||'?'):(men||'');
   const h=_calHrsMax(j,day);
-  return first+' ('+crew+')'+(h?' .'+(Math.round(h*100)/100):'')+(label?' '+label:'');
+  return first+(crew?' ('+crew+')':'')+(h?' .'+(Math.round(h*100)/100):'')+(label?' '+label:'');
 }
 function buildJobCalUrl(j){
   const dateStr=j.date||'';const d=dateStr.replace(/-/g,'');
@@ -12047,7 +12047,7 @@ function editBookedJob(jobId){
    const _c=document.getElementById('bj-billing-alerts');if(_c)_c.value=j.billingAlerts||'';}
   document.getElementById('bj-date').value=j.date||'';
   document.getElementById('bj-time').value=j.time||'';
-  document.getElementById('bj-movers').value=j.movers||'3';
+  document.getElementById('bj-movers').value=j.movers===''?'':(j.movers||'3');   // '' = deliberately not set (2026-11-30)
   document.getElementById('bj-rate-regular').value=j.rateRegular||'';
   document.getElementById('bj-rate-cash').value=j.rateCash||'';
   document.getElementById('bj-fee-materials').value=j.feeMaterials||'';
