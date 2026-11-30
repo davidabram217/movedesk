@@ -6685,7 +6685,7 @@ function getQuoteCompareTotal(j){
 }
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2);}
 function escHtml(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
-function statusBadge(s){const map={'New':['pill-blue','New'],'Need to follow up':['pill-amber','Follow up'],'Need to send summary':['pill-amber','Send summary'],'Summary sent':['pill-green','Summary sent'],'Estimate scheduled':['pill-purple','Est. scheduled'],'Need to send estimate':['pill-amber','Need to send estimate'],'Estimate sent':['pill-amber','Estimate pending'],'Quote accepted':['pill-green','Quote accepted'],'Confirmation sent':['pill-green','Confirmation sent'],'Booked':['pill-green','Booked'],'Did not book':['pill-gray','Did not book'],'Completed':['pill-green','Completed']};const[cls,label]=map[s]||['pill-gray',s];return`<span class="badge ${cls}">${label}</span>`;}
+function statusBadge(s){const map={'New':['pill-blue','New'],'Need to follow up':['pill-amber','Follow up'],'Need to send summary':['pill-amber','Send summary'],'Summary sent':['pill-green','Summary sent'],'Estimate scheduled':['pill-purple','Est. scheduled'],'Need to send estimate':['pill-amber','Need to send estimate'],'Estimate sent':['pill-amber','Estimate pending'],'Quote accepted':['pill-green','Quote accepted'],'Confirmation sent':['pill-green','Confirmation sent'],'Booked':['pill-green','Booked'],'Did not book':['pill-gray','Did not book'],'Done for now':['pill-gray','Done for now'],'Completed':['pill-green','Completed']};const[cls,label]=map[s]||['pill-gray',s];return`<span class="badge ${cls}">${label}</span>`;}
 // Helper: format crew description from a quote day
 const CAREMORE_STORAGE_ADDR='CareMore Moving & Storage (925 Palou Ave, San Francisco CA 94124)';
 function fmtCrewDesc(d){
@@ -7487,7 +7487,7 @@ function renderDashboard(){
 }
 let leadFilter={text:'',source:'',est:''};
 function renderLeads(){const countEl=document.getElementById('archived-count');if(countEl)countEl.textContent=db.leads.filter(l=>l.status==='Did not book').length;renderPipeline();renderLeadsTable();}
-function renderPipeline(){const stages=['New','Need to follow up','Need to send summary','Summary sent','Summary + rough quote','Estimate scheduled','Need to send estimate','Estimate sent','Quote accepted','Confirmation sent'];const sc={'New':'#1a5276','Need to follow up':'#b7860b','Need to send summary':'#b7860b','Summary sent':'#2d5a3d','Summary + rough quote':'#a3590f','Estimate scheduled':'#6c3483','Need to send estimate':'#b7860b','Estimate sent':'#b7860b','Quote accepted':'#2d5a3d','Confirmation sent':'#2d5a3d'};const colCount=Math.min(stages.length,5);
+function renderPipeline(){const stages=['New','Need to follow up','Need to send summary','Summary sent','Summary + rough quote','Estimate scheduled','Need to send estimate','Estimate sent','Quote accepted','Confirmation sent','Done for now'];const sc={'Done for now':'#6b6760','New':'#1a5276','Need to follow up':'#b7860b','Need to send summary':'#b7860b','Summary sent':'#2d5a3d','Summary + rough quote':'#a3590f','Estimate scheduled':'#6c3483','Need to send estimate':'#b7860b','Estimate sent':'#b7860b','Quote accepted':'#2d5a3d','Confirmation sent':'#2d5a3d'};const colCount=Math.min(stages.length,5);
   // Pipeline shows leads strictly by their own status — no auto-hiding based on associated
   // booked/completed records (that caused leads to silently disappear).
   document.getElementById('pipeline-board').style.gridTemplateColumns=`repeat(${colCount},1fr)`;document.getElementById('pipeline-board').innerHTML=stages.map(stage=>{const cards=db.leads.filter(l=>l.status===stage).sort((a,b)=>{
@@ -7521,7 +7521,8 @@ function renderLeadsTable(){
     'Need to send estimate':7,
     'Estimate sent':8,
     'Quote accepted':9,
-    'Confirmation sent':10
+    'Confirmation sent':10,
+    'Done for now':11   // 2026-11-30: parked, nothing more to do for now — stays in the list, at the end
   };
   leads.sort((a,b)=>{
     const aOrd=_statusOrder[a.status]||99;
@@ -7716,7 +7717,8 @@ document.getElementById('view-modal-body').innerHTML=`<div style="display:grid;g
   l.estimateScheduledDate?{date:l.estimateScheduledDate,label:'Estimate scheduled',by:l.estimateSetupBy?'by '+l.estimateSetupBy:''}:null,
   l.estimateDate&&(l.status==='Estimate sent'||l.status==='Quote accepted'||l.status==='Confirmation sent')?{date:l.estimateDate,label:'Estimate sent',by:l.estimateSentBy?'by '+l.estimateSentBy:''}:null,
   l.estimateDate&&l.status==='Quote accepted'?{date:l.estimateDate,label:'Quote accepted',by:''}:null,
-].filter(e=>e&&typeof e.date==='string'&&e.date).sort((a,b)=>String(a.date).localeCompare(String(b.date))).map(e=>`<div style="display:flex;align-items:baseline;gap:8px"><span style="font-family:'DM Mono',monospace;color:var(--text3);flex-shrink:0;font-size:11px">${fmtDate(e.date)}</span><span style="width:6px;height:6px;border-radius:50%;background:var(--accent);flex-shrink:0;margin-bottom:-1px"></span><span style="color:var(--text2)">${e.label}${e.by?` <span style="color:var(--text3)">${e.by}</span>`:''}</span></div>`).join('')||'<div style="color:var(--text3)">No activity logged yet</div>'}</div><div style="font-size:11.5px;color:var(--text3);margin-bottom:7px">Update status</div><div style="display:flex;gap:7px;flex-wrap:wrap">${['New','Need to follow up','Need to send summary','Summary sent','Estimate scheduled','Need to send estimate','Estimate sent','Quote accepted','Confirmation sent'].map(s=>`<button class="btn btn-secondary btn-sm ${l.status===s?'btn-primary':''}" onclick="handleStatusClick('${l.id}','${s}')">${s}</button>`).join('')}
+  l.status==='Done for now'&&l.statusUpdatedAt?{date:l.statusUpdatedAt,label:'Marked done for now',by:''}:null,
+].filter(e=>e&&typeof e.date==='string'&&e.date).sort((a,b)=>String(a.date).localeCompare(String(b.date))).map(e=>`<div style="display:flex;align-items:baseline;gap:8px"><span style="font-family:'DM Mono',monospace;color:var(--text3);flex-shrink:0;font-size:11px">${fmtDate(e.date)}</span><span style="width:6px;height:6px;border-radius:50%;background:var(--accent);flex-shrink:0;margin-bottom:-1px"></span><span style="color:var(--text2)">${e.label}${e.by?` <span style="color:var(--text3)">${e.by}</span>`:''}</span></div>`).join('')||'<div style="color:var(--text3)">No activity logged yet</div>'}</div><div style="font-size:11.5px;color:var(--text3);margin-bottom:7px">Update status</div><div style="display:flex;gap:7px;flex-wrap:wrap">${['New','Need to follow up','Need to send summary','Summary sent','Estimate scheduled','Need to send estimate','Estimate sent','Quote accepted','Confirmation sent','Done for now'].map(s=>`<button class="btn btn-secondary btn-sm ${l.status===s?'btn-primary':''}" onclick="handleStatusClick('${l.id}','${s}')">${s}</button>`).join('')}
     </div>
     <div id="est-type-prompt-${l.id}" style="display:none;margin-top:12px;padding:12px;background:var(--surface2);border-radius:var(--radius);border:1px solid var(--border2)">
       <div style="font-size:12px;font-weight:500;color:var(--text2);margin-bottom:8px">Mark estimate as sent</div>
