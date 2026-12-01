@@ -2882,6 +2882,7 @@ input[type=number]{-moz-appearance:textfield}
     <div class="modal-body">
       <div class="form-group"><label>Type *</label><select id="se2-kind" onchange="_safeKindChanged()">
         <option value="petty">− Petty cash</option>
+        <option value="gas">− Gas</option>
         <option value="dist">− Distribution (owner)</option>
         <option value="loan">− Loan to an employee</option>
         <option value="repay">+ Loan paid back</option>
@@ -18087,6 +18088,7 @@ function renderTransactions(){
 // expected is shown, so a gap is visible instead of silently carrying on.
 const SAFE_KINDS={
   petty:{type:'out',cat:'Petty cash',title:'Petty cash out',desc:'What was it for?',ph:'e.g. tape and bungee cords'},
+  gas:{type:'out',cat:'Gas',title:'Gas paid from the safe',desc:'Note (optional)',ph:'e.g. filled up the 26 ft truck, paid to Nubio'},
   dist:{type:'out',cat:'Distribution',title:'Distribution (owner)',desc:'Note (optional)',ph:'',who:true},
   loan:{type:'out',cat:'Loan to employee',title:'Loan to an employee',desc:'Note (optional)',ph:'e.g. car repair',emp:true},
   repay:{type:'in',cat:'Loan repayment',title:'Loan paid back (cash)',desc:'Note (optional)',ph:'',emp:true},
@@ -18125,7 +18127,7 @@ function saveSafeEntry(){
   const emp=empId?(db.employees||[]).find(e=>e.id===empId):null;
   const note=g('se2-desc').value.trim();
   if(kind==='petty'&&!note){showToast('Please say what it was for.');return;}
-  const desc=kind==='dist'?('Distribution — '+who+(note?' · '+note:'')):kind==='loan'?('Loan to '+(emp?emp.name:'')+(note?' · '+note:'')):kind==='repay'?('Loan repaid by '+(emp?emp.name:'')+(note?' · '+note:'')):kind==='count'?('Safe counted'+(note?' · '+note:'')):note;
+  const desc=kind==='gas'?('Gas'+(note?' · '+note:'')):kind==='dist'?('Distribution — '+who+(note?' · '+note:'')):kind==='loan'?('Loan to '+(emp?emp.name:'')+(note?' · '+note:'')):kind==='repay'?('Loan repaid by '+(emp?emp.name:'')+(note?' · '+note:'')):kind==='count'?('Safe counted'+(note?' · '+note:'')):note;
   initPayrollDB();
   db.cashTransactions.push({id:uid(),date,type:k.type,desc,cat:k.cat,amount,empId:empId||undefined,person:who||undefined,createdAt:new Date().toISOString().split('T')[0]});
   saveDB();closeModal('safe-entry');renderSafe();showToast('✓ Saved');
@@ -18188,12 +18190,12 @@ function setSafeFilter(f){_safeFilter=f;renderSafe();}
 function _safeRowMatches(r,f){
   if(f==='all')return true;
   if(f==='jobs')return r.auto==='job'||r.auto==='fee';
-  if(f==='payroll')return r.auto==='pay';
+  if(f==='payroll')return r.auto==='pay'||r.cat==='Gas';   // gas paid from the safe outside payroll too
   if(f==='counts')return r.count!=null;
   if(f==='petty')return r.cat==='Petty cash';
   if(f==='dist')return r.cat==='Distribution';
   if(f==='loans')return r.cat==='Loan to employee'||r.cat==='Loan repayment';
-  if(f==='other')return r.manual&&r.count==null&&!['Petty cash','Distribution','Loan to employee','Loan repayment'].includes(r.cat);
+  if(f==='other')return r.manual&&r.count==null&&!['Petty cash','Gas','Distribution','Loan to employee','Loan repayment'].includes(r.cat);
   return true;
 }
 function renderSafe(){
@@ -18210,7 +18212,7 @@ function renderSafe(){
   document.getElementById('safe-stats').innerHTML=
     '<div class="stat-card"><div class="stat-label">'+(cur===thisYr?'Cash in the safe now':'Cash in the safe at year end')+'</div><div class="stat-value '+(S.balance<0?'owe-badge':'')+'">'+(S.balance<0?'−'+fmtMoney(-S.balance):fmtMoney(S.balance))+'</div><div class="stat-sub">'+(lc?'Last counted '+fmtDate(lc.date)+': '+fmtMoney(lc.count):'Not counted yet this year')+'</div></div>'
     +'<div class="stat-card"><div class="stat-label">Cash from jobs</div><div class="stat-value">'+fmtMoney(jobsIn)+'</div><div class="stat-sub">'+cur+'</div></div>'
-    +'<div class="stat-card"><div class="stat-label">Wages &amp; gas paid</div><div class="stat-value">'+fmtMoney(payOut)+'</div><div class="stat-sub">from payroll</div></div>'
+    +'<div class="stat-card"><div class="stat-label">Wages &amp; gas paid</div><div class="stat-value">'+fmtMoney(payOut+sumCat('Gas'))+'</div><div class="stat-sub">'+(sumCat('Gas')?'payroll + '+fmtMoney(sumCat('Gas'))+' gas from the safe':'from payroll')+'</div></div>'
     +'<div class="stat-card"><div class="stat-label">Distributions</div><div class="stat-value">'+fmtMoney(sumCat('Distribution'))+'</div><div class="stat-sub">Petty cash '+fmtMoney(sumCat('Petty cash'))+'</div></div>'
     +(lc&&Math.abs(lc.diff)>=1?'<div class="stat-card" style="border-color:var(--amber)"><div class="stat-label">Last count vs expected</div><div class="stat-value" style="color:var(--amber)">'+(lc.diff>0?'+':'−')+fmtMoney(Math.abs(lc.diff))+'</div><div class="stat-sub">'+(lc.diff>0?'more':'less')+' than MoveDesk expected</div></div>':'');
   // Loans
