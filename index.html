@@ -2017,6 +2017,7 @@ input[type=number]{-moz-appearance:textfield}
           <label>Message</label>
           <textarea id="ce-body" style="min-height:280px;font-family:'DM Mono',monospace;font-size:12px;line-height:1.6;resize:vertical" oninput="autoSaveConfirmEmail()"></textarea>
         </div>
+        <div id="ce-collected" style="font-size:11px;color:var(--text3);margin-top:4px"></div>
       </div>
     </div>
     <div class="modal-footer">
@@ -8504,6 +8505,8 @@ function sendConfirmationEmail(){
     // diverges from the email body.
     try{window._bookingCalUrl=buildJobCalUrl(j);}catch(e){console.warn('Could not rebuild calendar URL after send:',e);}
   }
+  try{_logConfirmEmail(j,l,{via:window._ceViaGmail?'gmail':'email',extraDay:!!(bookedJobId&&window._currentDayId)});}catch(_e){console.warn('confirm email log',_e);}
+  window._ceViaGmail=false;
   if(bookedJobId&&window._currentDayId&&j){
     const day=(j.extraDays||[]).find(d=>d.id===window._currentDayId);
     if(day){day.emailSent=true;}
@@ -11601,6 +11604,8 @@ async function sendConfirmEmailViaEJS(){
     console.error('sendConfirmEmailViaEJS FAILED:',e,JSON.stringify(e));
     if(btn){btn.disabled=false;btn.textContent='✉ Send Email';}
     showToast('Send failed — opening Gmail as backup');
+    try{const _j=(typeof currentBookedJobId!=='undefined'&&currentBookedJobId)?db.bookedJobs.find(x=>x.id===currentBookedJobId):null;
+      const _l=db.leads.find(x=>x.id===currentConfirmEmailLeadId)||(_j&&db.leads.find(x=>x.id===_j.leadId));_logConfirmEmail(_j,_l,{via:'gmail'});saveDB();}catch(_e){}
     const url='https://mail.google.com/mail/?view=cm'
       +'&to='+encodeURIComponent(to)
       +'&su='+encodeURIComponent(subject)
@@ -19876,6 +19881,28 @@ function _logQuoteEmail(q,l,o){
     storage:/storage/i.test(String((q&&q.moveType)||l.moveType||''))};
   l.quoteEmails=(Array.isArray(l.quoteEmails)?l.quoteEmails:[]).concat(rec).slice(-8);
 }
+// Confirmation emails (2026-11-30, owner unlock) — collected the same way, kept on the lead as
+// lead.confirmEmails (last 8), tagged with who booked the job and the job details.
+function _logConfirmEmail(j,l,o){
+  l=l||(j&&j.leadId?(db.leads||[]).find(x=>x.id===j.leadId):null);
+  const body=String((document.getElementById('ce-body')||{}).value||'').trim();
+  if(!l||!body)return;
+  const subject=String((document.getElementById('ce-subject')||{}).value||'').trim();
+  const days=j&&Array.isArray(j.quoteDays)&&j.quoteDays.length>1?j.quoteDays.length:1;
+  const rec={id:uid(),at:new Date().toISOString(),by:String((j&&j.bookedBy)||l.bookedBy||'').trim(),via:(o&&o.via)||'email',kind:'confirmation',
+    extraDay:!!(o&&o.extraDay),bookedJobId:j?j.id:null,subject:subject.slice(0,300),body:body.slice(0,8000),
+    jobType:(j&&j.moveType)||l.moveType||'',size:(j&&j.size)||l.size||'',packing:(j&&j.packing)||l.packing||'',bookedHow:(j&&j.bookedHow)||l.bookedHow||'',
+    days,multiDay:days>1,flatRate:!!(j&&j.flatRate),crew:Number(j&&j.movers)||null,rate:Number(j&&j.rateRegular)||null,
+    storage:/storage/i.test(String((j&&j.moveType)||l.moveType||''))};
+  // A resend for the same booking replaces nothing — it's marked so it isn't counted twice.
+  rec.resend=(Array.isArray(l.confirmEmails)?l.confirmEmails:[]).some(e=>e.bookedJobId&&e.bookedJobId===rec.bookedJobId&&!e.extraDay&&!rec.extraDay);
+  l.confirmEmails=(Array.isArray(l.confirmEmails)?l.confirmEmails:[]).concat(rec).slice(-8);
+}
+function _confirmEmailsCollected(){
+  const by={};let n=0;
+  (db.leads||[]).forEach(l=>(l.confirmEmails||[]).forEach(e=>{if(e.resend)return;n++;const k=e.by||'(no name)';by[k]=(by[k]||0)+1;}));
+  return {n,by};
+}
 function _quoteEmailsCollected(){
   const by={};let n=0;
   (db.leads||[]).forEach(l=>(l.quoteEmails||[]).forEach(e=>{if(e.resend)return;n++;const k=e.by||'(no name)';by[k]=(by[k]||0)+1;}));
@@ -24413,6 +24440,11 @@ function _cjQuoteOnFileHTML(j){
   const _vc=viewCompletedJob;window.viewCompletedJob=viewCompletedJob=function(id){const r=_vc.apply(this,arguments);try{const j=(db.completedJobs||[]).find(x=>x.id===id);if(j)addTo(document.getElementById('view-modal-body'),_locNotesHTML(j));}catch(e){}return r;};
   const _oc=openComplete;window.openComplete=openComplete=function(id){const r=_oc.apply(this,arguments);try{const j=(db.bookedJobs||[]).find(x=>x.id===id);const el=document.getElementById(j&&(j.multiDay||((j.quoteDays||[]).length>1))?'cjmd-quote-onfile':'cj-quote-onfile');if(j&&el)el.insertAdjacentHTML('beforeend',_locNotesHTML(j));}catch(e){}return r;};
 })();
+
+// Confirmation-email collection count, shown in the confirmation email window (2026-11-30).
+(function(){const _om=openModal;window.openModal=openModal=function(n){const r=_om.apply(this,arguments);
+  if(n==='confirm-email'){try{const c=_confirmEmailsCollected(),el=document.getElementById('ce-collected');if(el)el.textContent=c.n?'✍️ Confirmation emails collected so far: '+Object.entries(c.by).map(([k,v])=>k+' '+v).join(' · ')+' — used later to draft emails in each person’s style.':'✍️ Confirmation emails you send are now collected (with who booked the job and the job type) to learn each person’s style.';}catch(e){}}
+  return r;};})();
 </script>
 </body>
 </html>
