@@ -22947,14 +22947,35 @@ function similarity(job,inputs){
 // "🎯 AI accuracy" card shows hit rate and lean, overall and by job type, and _aiCalibration turns a
 // steady lean into a small correction for future estimates of that type.
 function _aiEstList(){if(!db.settings)db.settings={};if(!Array.isArray(db.settings.aiEstimates))db.settings.aiEstimates=[];return db.settings.aiEstimates;}
+// Real hours for a saved estimate from its completed job (2026-12-01). For a split pack / move
+// estimate, the AI's hours are the MOVE day(s) only, so they're compared with the move days' own
+// hours (from the job's per-day records) — not the whole job, which includes the packing. The pack
+// side is compared separately (_aiEstActualPack).
+function _aiEstActualFromJob(e,cj){
+  const days=getDayTrainingData().filter(r=>r&&r.completedJobId===cj.id);
+  if(e&&e.split&&days.length){
+    const mv=days.filter(d=>Number(d.moveHours)>0);
+    const h=Math.round(mv.reduce((a,d)=>a+Number(d.moveHours),0)*100)/100;
+    const men=Math.max(0,...mv.map(d=>Number(d.moveMen)||0))||null;
+    if(h>0)return {h,src:'move day'+(mv.length>1?'s':'')+' only',cjId:cj.id,date:cj.date,men};
+  }
+  const tr=getJobTrainingData().find(r=>r&&r.completedJobId===cj.id&&Number(r.actualHours)>0);
+  const h=tr?Number(tr.actualHours):Number(cj.hours)||0;
+  return h>0?{h,src:'from completed job',cjId:cj.id,date:cj.date,men:Number(tr&&tr.moveMen)||Number(cj.moveMen)||Number(cj.movers)||null}:null;
+}
+function _aiEstActualPack(e){
+  const a=_aiEstActual(e);if(!a||!a.cjId)return null;
+  const days=getDayTrainingData().filter(r=>r&&r.completedJobId===a.cjId&&Number(r.packHours)>0);
+  if(!days.length)return null;
+  const perDay=days.map(d=>Number(d.packHours));const men=Math.max(0,...days.map(d=>Number(d.packMen)||Number(d.moveMen)||0))||null;
+  return {days:days.length,hours:Math.round(perDay.reduce((x,y)=>x+y,0)*100)/100,perDayAvg:Math.round(perDay.reduce((x,y)=>x+y,0)/days.length*100)/100,men};
+}
 function _aiEstActual(e){
   if(Number(e.actualHours)>0)return {h:Number(e.actualHours),src:'typed in'};
   // Linked straight to a completed job, or to a booked job that has since been completed (2026-11-24).
   const _byJob=e.completedJobId?(db.completedJobs||[]).find(c=>c.id===e.completedJobId)
     :(e.bookedJobId?(db.completedJobs||[]).find(c=>c.bookedJobId===e.bookedJobId):null);
-  if(_byJob){const tr=getJobTrainingData().find(r=>r&&r.completedJobId===_byJob.id&&Number(r.actualHours)>0);
-    const h=tr?Number(tr.actualHours):Number(_byJob.hours)||0;
-    return h>0?{h,src:'from completed job',cjId:_byJob.id,date:_byJob.date,men:Number(tr&&tr.moveMen)||Number(_byJob.moveMen)||Number(_byJob.movers)||null}:null;}
+  if(_byJob)return _aiEstActualFromJob(e,_byJob);
   if(e.completedJobId||e.bookedJobId)return null;
   if(!e.leadId)return null;
   const after=String(e.savedAt||'').slice(0,10);
@@ -22962,9 +22983,7 @@ function _aiEstActual(e){
   const mine=(db.completedJobs||[]).filter(c=>c&&c.leadId===e.leadId).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
   const cj=mine.find(c=>!c.date||String(c.date)>=after)||mine[mine.length-1];
   if(!cj)return null;
-  const tr=getJobTrainingData().find(r=>r&&r.completedJobId===cj.id&&Number(r.actualHours)>0);
-  const h=tr?Number(tr.actualHours):Number(cj.hours)||0;
-  return h>0?{h,src:'from completed job',cjId:cj.id,date:cj.date,men:Number(tr&&tr.moveMen)||Number(cj.moveMen)||Number(cj.movers)||null}:null;
+  return _aiEstActualFromJob(e,cj);
 }
 // The hours on the quote you actually sent this lead (2026-11-23), so the card can compare
 // AI estimate vs. your quote vs. what the job took. Same lookup the completed-job screens use.
@@ -23087,7 +23106,7 @@ function saveAIEstimate(){
   const rec={id:uid(),savedAt:now,_editedAt:now,leadId:lead?lead.id:null,leadName:who,bookedJobId:bj?bj.id:null,completedJobId:cj?cj.id:null,lookingBack:!!cj,heldOut:!!(cj&&_aiHoldOut&&_aiHoldOut.has(cj.id)),
     inputs:{size:i.size,vaults:i.vaults,sqft:i.sqft,moveType:i.moveType,packing:i.packing,accessLoad:i.accessLoad,accessUnload:i.accessUnload,loadZip:i.loadZip,unloadZip:i.unloadZip,loadZip2:i.loadZip2||'',unloadZip2:i.unloadZip2||'',accessLoad2:i.accessLoad2||'',accessUnload2:i.accessUnload2||'',containerSize:i.containerSize},
     men:E.men,rate:E.rate,low:E.low,high:E.high,estDays:E.estDays,totalMin:E.totalMin,totalMax:E.totalMax,
-    rawMid:E.rawMid,drive:E.drive,calib:E.calib,split:E.split,packDays:E.packDays,usedVideo:E.usedVideo,videoVaults:E.videoVaults,curated:E.curated,actualHours:null};
+    rawMid:E.rawMid,drive:E.drive,calib:E.calib,split:E.split,packDays:E.packDays,pack:E.split&&window._aiLastPack?{...window._aiLastPack}:null,usedVideo:E.usedVideo,videoVaults:E.videoVaults,curated:E.curated,actualHours:null};
   if(cj&&_aiEstList().some(x=>x.completedJobId===cj.id)&&!confirm(who+' already has a saved estimate. Save this one too?'))return;
   if(!cj&&lead&&_aiEstList().some(x=>x.leadId===lead.id&&!_aiEstActual(x))&&!confirm(lead.name+' already has a saved estimate waiting for its job. Save this one too?'))return;
   // Keep what the video showed with the estimate and on the lead (2026-11-24), so it can be checked
@@ -23186,6 +23205,8 @@ function renderAIAccuracy(){
       +'<div style="color:var(--text2)">'+what+'</div><div>AI said <strong>'+esc(e.low)+'–'+esc(e.high)+' hrs</strong>'+(e.split?' (move day)':'')
       +(function(){const y=a?a.yq:_aiEstYourQuote(e);return y?' · you quoted <strong>'+esc(y.low)+(y.high!==y.low?'–'+esc(y.high):'')+' hrs</strong>'+(a&&a.yq?(a.yqIn?' <span style="color:var(--accent)">✓</span>':' <span style="color:var(--amber)">'+(a.yqOffPct>0?'+':'')+a.yqOffPct+'%</span>'):''):'';})()
       +' → '+res+'</div>'
+      +(e.pack?(function(){const ap=a?_aiEstActualPack(e):null;return '<div style="color:var(--text2)">📦 Pack: AI '+esc(e.pack.dayLo)+'–'+esc(e.pack.dayHi)+' hrs/day × '+esc(e.pack.packDays)+' with '+esc(e.pack.packers)+' packers'
+        +(ap?' → actual <strong>'+esc(ap.perDayAvg)+' hrs/day</strong> × '+ap.days+(ap.men?' with '+esc(ap.men):'')+(ap.perDayAvg>=e.pack.dayLo-0.25&&ap.perDayAvg<=e.pack.dayHi+0.25?' <span style="color:var(--accent)">✓</span>':''):'')+'</div>';})():'')
       +(e.video&&e.video.vaults?(function(){const av=_aiEstActualVaults(e);return '<div style="color:var(--text2)">📹 Video counted '+esc(e.video.vaults)+' vaults'+(e.video.vaultsLow&&e.video.vaultsHigh?' ('+esc(e.video.vaultsLow)+'–'+esc(e.video.vaultsHigh)+')':'')+(av?' → real <strong>'+esc(av)+'</strong>':(a?' → <span style="color:var(--amber)">real vaults not recorded on the job</span>':''))+'</div>';})():'')
       +(a&&a.actualMen&&e.men?'<div style="color:var(--text2)">👷 AI: '+esc(e.men)+' movers · went: '+esc(a.actualMen)+(a.crewDiff?' <span style="color:var(--amber)">('+(a.crewDiff>0?'+':'')+a.crewDiff+')</span> · compared as ~'+(Math.round(a.eqAI*4)/4)+' hrs for '+esc(e.men)+' movers':' ✓')+'</div>':'')
       +'</div>';}).join('');
@@ -23760,6 +23781,7 @@ function _aiAfterMoveQuote(m){
   if(!packDays&&m.estDays<=1)return;          // a one-day, one-crew job needs no day plan
   const packers=_aiPlan.packers||3;
   const P=packDays?_aiPackEstimate(m.inputs,packers,packDays):null;
+  window._aiLastPack=(P&&!P.none)?{dayLo:P.dayLo,dayHi:P.dayHi,packers,packDays}:null;   // saved with the estimate (2026-12-01)
   const e=x=>String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   const money=n=>'$'+Math.round(n).toLocaleString();
   const dayLbl=(a,b)=>a===b?'Day '+a:'Days '+a+'–'+b;
@@ -23814,6 +23836,7 @@ function _aiAfterMoveQuote(m){
 }
 let _aiAutoMen=null,_aiAutoMenOrig=null,_aiAutoGaveUp=false,_aiBumping=false;
 function generateAIQuote(isRecalc){
+  window._aiLastPack=null;
   if(!isRecalc)_aiExcludedKeys=new Set();
   if(!isRecalc)_aiHoldOut=null;
   if(!isRecalc)_aiKeptKeys=null;
