@@ -7058,6 +7058,21 @@ function nlRestoreDraft(){
   }
 }
 
+// "How did they hear about us" kept the same everywhere (2026-12-01). Editing the source on a lead
+// or on a completed job used to change only that one record, so the other kept the old answer and
+// the change looked like it hadn't worked. Now the lead, its booked and completed jobs, and their
+// AI training records all get the new source.
+function _syncJobSource(leadId,source,detail){
+  if(!leadId)return;
+  (db.bookedJobs||[]).forEach(j=>{if(j&&j.leadId===leadId){j.source=source;if(detail!==undefined)j.sourceDetail=detail;j._localEditedAt=new Date().toISOString();}});
+  const ids=new Set();(db.completedJobs||[]).forEach(j=>{if(j&&j.leadId===leadId){j.source=source;if(detail!==undefined)j.sourceDetail=detail;j._localEditedAt=new Date().toISOString();ids.add(j.id);}});
+  (db.aiTraining||[]).forEach(r=>{if(r&&ids.has(r.completedJobId)&&'source' in r)r.source=source;});
+}
+function _syncLeadSourceFromJob(j){
+  if(!j)return;const l=j.leadId?(db.leads||[]).find(x=>x.id===j.leadId):null;
+  if(l&&j.source&&l.source!==j.source){l.source=j.source;l._localEditedAt=new Date().toISOString();}
+  if(l)_syncJobSource(l.id,j.source,j.sourceDetail!==undefined?j.sourceDetail:undefined);
+}
 function saveLead(opts){
   const auto=!!(opts&&opts.auto);
   // A real save supersedes any draft — clear it so the next New Lead starts blank.
@@ -7081,6 +7096,7 @@ function saveLead(opts){
       l.name=name; l.phone=phone; l.email=document.getElementById('nl-email').value.trim();
       l.source=source;
       l.sourceDetail=document.getElementById('nl-source-detail').value.trim();
+      try{_syncJobSource(l.id,l.source,l.sourceDetail);}catch(_e){}
       l.date=document.getElementById('nl-date').value;
       l.size=document.getElementById('nl-size').value;
       l.sizeOther=document.getElementById('nl-size-other')?.value.trim()||'';
@@ -13509,6 +13525,7 @@ function saveEditedCompletedJobMultiDay(){
   j.feeCC=_ecjCcFee||0;
   j.crew=crew;
   j.source=document.getElementById('ecjmd-source').value;
+  try{_syncLeadSourceFromJob(j);}catch(_e){}
   j.notes=document.getElementById('ecjmd-notes').value;
   j.usedForAI=document.getElementById('ecjmd-ai-training').checked;
   j.excludeFromAccuracy=document.getElementById('ecjmd-exclude-accuracy')?document.getElementById('ecjmd-exclude-accuracy').checked:!!j.excludeFromAccuracy;
@@ -14590,6 +14607,7 @@ function saveEditedCompletedJob(){
   {const _d=document.getElementById('ecj-date');if(_d&&_d.value)j.date=_d.value;}
   j.crew=document.getElementById('ecj-crew').value;
   j.source=document.getElementById('ecj-source').value;
+  try{_syncLeadSourceFromJob(j);}catch(_e){}
   j.hours=document.getElementById('ecj-hours').value;
   j.moveMen=document.getElementById('ecj-movers')?.value||j.moveMen||'';
   j.packHoursActual=document.getElementById('ecj-pack-hours')?.value||j.packHoursActual||'';
