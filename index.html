@@ -798,6 +798,19 @@ input[type=number]{-moz-appearance:textfield}
               <div class="form-group"><label>Unload zip code</label>
                 <input type="text" id="ai-unload-zip" placeholder="e.g. 94131" maxlength="5" oninput="saveAIQuoteDraft()">
               </div>
+              <div class="form-group full" style="margin-bottom:0"><button type="button" class="btn btn-sm" id="ai-stops-toggle" onclick="_aiToggleStops(true)">+ Add a 2nd pickup / drop-off</button></div>
+              <div class="form-group ai-stop2"><label>2nd pickup zip <span style="font-size:10.5px;color:var(--text3);font-weight:400">— optional</span></label>
+                <input type="text" id="ai-load-zip2" placeholder="e.g. 94110" maxlength="5" oninput="saveAIQuoteDraft()">
+              </div>
+              <div class="form-group ai-stop2"><label>Access at 2nd pickup</label>
+                <select id="ai-access-load2" onchange="saveAIQuoteDraft()"><option value="">Select…</option><option>Flat</option><option>1 Flight</option><option>2 Flight</option><option>3 Flight</option><option>Elevator</option><option>Not sure yet</option></select>
+              </div>
+              <div class="form-group ai-stop2"><label>2nd drop-off zip <span style="font-size:10.5px;color:var(--text3);font-weight:400">— optional</span></label>
+                <input type="text" id="ai-unload-zip2" placeholder="e.g. 94124" maxlength="5" oninput="saveAIQuoteDraft()">
+              </div>
+              <div class="form-group ai-stop2"><label>Access at 2nd drop-off</label>
+                <select id="ai-access-unload2" onchange="saveAIQuoteDraft()"><option value="">Select…</option><option>Flat</option><option>1 Flight</option><option>2 Flight</option><option>3 Flight</option><option>Elevator</option><option>Not sure yet</option></select>
+              </div>
               <div class="form-group"><label>Rate per man ($/hr)</label>
                 <input type="number" id="ai-rate" placeholder="e.g. 75" value="75" oninput="saveAIQuoteDraft()">
                 <div style="font-size:11px;color:var(--text3);margin-top:3px">Total hourly rate = this × number of movers</div>
@@ -22322,6 +22335,44 @@ function estimateFuelAndTime(loadZip,unloadZip,men,rate){
     note:'Full trip: warehouse → load → unload → warehouse'};
 }
 
+// Route with up to two pickups and two drop-offs (AI quote, 2026-12-01). Returns null when there's no
+// 2nd stop, so single-stop quotes are worked out exactly as before.
+function _aiRoute(inp){
+  const z=v=>String(v||'').replace(/\D/g,'').slice(0,5);
+  const L=[z(inp.loadZip),z(inp.loadZip2)].filter(x=>x.length===5),U=[z(inp.unloadZip),z(inp.unloadZip2)].filter(x=>x.length===5);
+  const extraL=z(inp.loadZip2).length===5,extraU=z(inp.unloadZip2).length===5;
+  if(!extraL&&!extraU)return null;
+  if(!L.length||!U.length)return null;
+  const WH='94124',stops=[WH].concat(L,U,[WH]);
+  const legs=[];for(let i=0;i<stops.length-1;i++){const m=zipMiles(stops[i],stops[i+1]);if(m===null)return null;legs.push([stops[i],stops[i+1],m]);}
+  const miles=Math.round(legs.reduce((a,l)=>a+l[2],0));
+  const real=legs.filter(l=>l[2]>0.5);
+  const allSF=L.concat(U).every(x=>isSFZip(x));
+  const gg=real.filter(l=>_crossesGoldenGate(l[0],l[1])).length;
+  const road=Math.min(miles,30)/40+Math.max(0,miles-30)/55;
+  let driveHours;
+  if(allSF){
+    // Same as one stop (the drive back), plus driving between the extra stops beyond the direct trip.
+    const back=Math.max(0.5,legs[legs.length-1][2]/15);
+    const between=legs.slice(1,-1).reduce((a,l)=>a+l[2],0);
+    const direct=zipMiles(L[0],U[U.length-1])||0;
+    driveHours=Math.round((back+Math.max(0,between-direct)/15)*100)/100;
+  }else driveHours=Math.round((road+real.length*(10/60)+gg*(15/60))*100)/100;
+  const fuel=Math.max(35,Math.round(miles*2/5)*5);
+  const label=extraL&&extraU?'pickup & 2nd drop-off':(extraL?'pickup':'drop-off');
+  return {label,
+    fuel:{fuel,driveHours,totalMiles:miles,chargedMiles:miles,actualFuelLow:Math.round(miles/8*5),actualFuelHigh:Math.round(miles/8*8),
+      note:'Full trip: warehouse → '+(extraL?'2 pickups':'pickup')+' → '+(extraU?'2 drop-offs':'drop-off')+' → warehouse'},
+    extraWork:(men,accessPerPoint)=>{
+      const ratio={1:2.5,2:1.55,3:1.0,4:0.78,5:0.65,6:0.58,7:0.54,8:0.5};const f=(ratio[men]||1)/(ratio[3]||1);
+      const one=acc=>0.5*f+((typeof _accessUnknown==='function'&&_accessUnknown(acc))?0:accessScore(acc)*(accessPerPoint||0));
+      return Math.round(((extraL?one(inp.accessLoad2):0)+(extraU?one(inp.accessUnload2):0))*100)/100;}};
+}
+function _aiToggleStops(open){
+  const has=['ai-load-zip2','ai-unload-zip2'].some(id=>{const e=document.getElementById(id);return e&&e.value;});
+  const show=open||has;document.querySelectorAll('#page-aiquote .ai-stop2').forEach(e=>e.style.display=show?'':'none');
+  const b=document.getElementById('ai-stops-toggle');if(b)b.style.display=show?'none':'';
+}
 // ── Quick fuel calculator (2026-10-01) ─────────────────────────────────────────────────────
 // Warehouse (94124) → zip → (optional second zip) → warehouse. Uses estimateFuelAndTime, the
 // same math the AI quote uses ($2/mile, $35 minimum, rounded to $5), so the two never disagree.
@@ -23034,7 +23085,7 @@ function saveAIEstimate(){
   const now=new Date().toISOString();
   const i=E.inputs||{};
   const rec={id:uid(),savedAt:now,_editedAt:now,leadId:lead?lead.id:null,leadName:who,bookedJobId:bj?bj.id:null,completedJobId:cj?cj.id:null,lookingBack:!!cj,heldOut:!!(cj&&_aiHoldOut&&_aiHoldOut.has(cj.id)),
-    inputs:{size:i.size,vaults:i.vaults,sqft:i.sqft,moveType:i.moveType,packing:i.packing,accessLoad:i.accessLoad,accessUnload:i.accessUnload,loadZip:i.loadZip,unloadZip:i.unloadZip,containerSize:i.containerSize},
+    inputs:{size:i.size,vaults:i.vaults,sqft:i.sqft,moveType:i.moveType,packing:i.packing,accessLoad:i.accessLoad,accessUnload:i.accessUnload,loadZip:i.loadZip,unloadZip:i.unloadZip,loadZip2:i.loadZip2||'',unloadZip2:i.unloadZip2||'',accessLoad2:i.accessLoad2||'',accessUnload2:i.accessUnload2||'',containerSize:i.containerSize},
     men:E.men,rate:E.rate,low:E.low,high:E.high,estDays:E.estDays,totalMin:E.totalMin,totalMax:E.totalMax,
     rawMid:E.rawMid,drive:E.drive,calib:E.calib,split:E.split,packDays:E.packDays,usedVideo:E.usedVideo,videoVaults:E.videoVaults,curated:E.curated,actualHours:null};
   if(cj&&_aiEstList().some(x=>x.completedJobId===cj.id)&&!confirm(who+' already has a saved estimate. Save this one too?'))return;
@@ -23305,10 +23356,11 @@ function avClear(){_avLast=null;try{localStorage.removeItem('aiVideoAnalysis');}
 function newAIQuote(ask){
   if(ask!==false&&(_avLast||window._aiLastEst)&&!confirm('Start a new quote? This clears the form, the video check and the result. (Anything you saved is kept.)'))return;
   const defaults={'ai-rate':'75','ai-mat-fee':'50','ai-pack-days':'auto','ai-packers':'auto'};
-  ['ai-size','ai-vaults','ai-sqft','ai-movetype','ai-container','ai-packing','ai-access-load','ai-access-unload','ai-load-zip','ai-unload-zip','ai-rate','ai-mat-fee','ai-men','ai-pack-days','ai-packers','ai-notes']
+  ['ai-size','ai-vaults','ai-sqft','ai-movetype','ai-container','ai-packing','ai-access-load','ai-access-unload','ai-load-zip','ai-unload-zip','ai-load-zip2','ai-access-load2','ai-unload-zip2','ai-access-unload2','ai-rate','ai-mat-fee','ai-men','ai-pack-days','ai-packers','ai-notes']
     .forEach(id=>{const el=document.getElementById(id);if(!el)return;el.value=defaults[id]!==undefined?defaults[id]:'';delete el.dataset.fromVideo;delete el.dataset.videoVal;});
   try{_syncContainerField('ai');}catch(e){}
   try{if(typeof _aiTogglePackDays==='function')_aiTogglePackDays();}catch(e){}
+  try{_aiToggleStops();}catch(e){}
   try{localStorage.removeItem('aiQuoteDraft');}catch(e){}
   avClear();
   window._aiLastEst=null;try{_aiExcludedKeys=new Set();_aiKeptKeys=null;_aiHoldOut=null;}catch(e){}
@@ -23346,7 +23398,7 @@ function saveAIQuoteDraft(){
   clearTimeout(_aiQuoteDraftTimer);
   _aiQuoteDraftTimer=setTimeout(()=>{
     try{
-      const ids=['ai-size','ai-vaults','ai-sqft','ai-movetype','ai-container','ai-packing','ai-access-load','ai-access-unload','ai-load-zip','ai-unload-zip','ai-rate','ai-mat-fee','ai-men','ai-pack-days','ai-packers','ai-notes'];
+      const ids=['ai-size','ai-vaults','ai-sqft','ai-movetype','ai-container','ai-packing','ai-access-load','ai-access-unload','ai-load-zip','ai-unload-zip','ai-load-zip2','ai-access-load2','ai-unload-zip2','ai-access-unload2','ai-rate','ai-mat-fee','ai-men','ai-pack-days','ai-packers','ai-notes'];
       const draft={};
       ids.forEach(id=>{const el=document.getElementById(id);if(el)draft[id]=el.value;});
       draft._savedAt=new Date().toISOString();
@@ -23648,6 +23700,14 @@ function _aiScopeRatio(quotePacking,jobPacking){
   if(!(a>0)||!(b>0))return 1;                            // unknown on either side → as recorded
   return _AI_SCOPE_SHARE[a]/_AI_SCOPE_SHARE[b];
 }
+// Keep a day's hour range to at most 2 hours (2026-12-01), centred on the best estimate and kept inside
+// the original range, on half-hour steps.
+function _aiCapDayRange(lo,hi,center,minLo){
+  const MAXW=2;lo=Number(lo);hi=Number(hi);
+  if(!(hi-lo>MAXW))return [lo,hi];
+  let c=Number(center);if(!isFinite(c))c=(lo+hi)/2;c=Math.min(Math.max(c,lo+MAXW/2),hi-MAXW/2);
+  let a=Math.floor((c-MAXW/2)*2)/2;a=Math.max(minLo||0.5,a);return [a,a+MAXW];
+}
 function _aiPackEstimate(inputs,packers,packDays){
   const all=_aiPackObservations().map(o=>{const f=_aiScopeRatio(inputs.packing,o.packing)||1;return {...o,scopeFactor:f,adjPH:o.packerHours*f};});
   const bk=s=>String(s||'').toLowerCase().replace(/\s+/g,'');
@@ -23679,9 +23739,12 @@ function _aiPackEstimate(inputs,packers,packDays){
   let lo,hi;
   if(ph.length>=4){lo=ph[Math.floor(ph.length*0.25)];hi=ph[Math.floor(ph.length*0.75)];lo=Math.min(lo,mean);hi=Math.max(hi,mean);}
   else{lo=mean*0.8;hi=mean*1.2;}
-  const totLo=Math.max(0.5,Math.floor(lo/packers*2)/2),totHi=Math.max(totLo,Math.ceil(hi/packers*2)/2);
-  return {used,shown,packers,packDays,totLo,totHi,
-    dayLo:Math.max(1,Math.floor(totLo/packDays*2)/2),dayHi:Math.ceil(totHi/packDays*2)/2,
+  let totLo=Math.max(0.5,Math.floor(lo/packers*2)/2),totHi=Math.max(totLo,Math.ceil(hi/packers*2)/2);
+  // No more than 2 hours between low and high on any one day (2026-12-01, David), centred on the
+  // weighted average of the matched jobs.
+  const _d=_aiCapDayRange(Math.max(1,Math.floor(totLo/packDays*2)/2),Math.ceil(totHi/packDays*2)/2,mean/packers/packDays,1);
+  totLo=_d[0]*packDays;totHi=_d[1]*packDays;
+  return {used,shown,packers,packDays,totLo,totHi,dayLo:_d[0],dayHi:_d[1],
     meanPackerHours:Math.round(mean*10)/10};
 }
 function recalcAIPackDay(){
@@ -23771,6 +23834,10 @@ function generateAIQuote(isRecalc){
     accessUnload:document.getElementById('ai-access-unload').value,
     loadZip:(document.getElementById('ai-load-zip').value||'').trim(),
     unloadZip:(document.getElementById('ai-unload-zip').value||'').trim(),
+    loadZip2:((document.getElementById('ai-load-zip2')||{}).value||'').trim(),
+    unloadZip2:((document.getElementById('ai-unload-zip2')||{}).value||'').trim(),
+    accessLoad2:(document.getElementById('ai-access-load2')||{}).value||'',
+    accessUnload2:(document.getElementById('ai-access-unload2')||{}).value||'',
     rate:parseFloat(document.getElementById('ai-rate').value)||75,
     men:parseInt(document.getElementById('ai-men').value)||null,
     notes:(document.getElementById('ai-notes').value||'').trim()
@@ -24086,15 +24153,22 @@ function generateAIQuote(isRecalc){
 
   // Zip-based fuel estimate overrides data average if zips provided
   const fuelCalc=estimateFuelAndTime(inputs.loadZip,inputs.unloadZip,men,inputs.rate);
+  const _stops=_aiRoute(inputs);   // 2nd pickup / drop-off: whole-route fuel, miles and drive (2026-12-01)
+  if(_stops){Object.assign(fuelCalc,_stops.fuel);}
   // 8+ vaults needs a second truck, and fuel is charged per truck.
   const _trucks=trucksForVaults(inputs.vaults);
   const _fuelPerTruck=inputs.loadZip&&inputs.unloadZip?fuelCalc.fuel:avgFuel;
   const fuelEstimate=_fuelPerTruck*_trucks;
-  const extraDriveHours=fuelCalc.driveHours||0;
+  // 2nd pickup / drop-off (2026-12-01). Route: warehouse → pickup(s) → drop-off(s) → warehouse. Fuel and
+  // drive use the whole route with the same per-leg rules as one stop. For an SF-only job (billed from
+  // arrival) the extra driving between stops is added as work. Each extra stop also adds handling time:
+  // ~30 min for a 3-man crew (scaled by crew like access) plus that stop's own stairs/elevator.
+  const _stopHrs=_stops?_stops.extraWork(men,accessPerPoint):0;
+  const extraDriveHours=(fuelCalc.driveHours||0)+_stopHrs;
 
   // Add drive time to hours for non-SF jobs
-  const totalHoursLowAdj=Math.max(1,Math.floor((p25+extraDriveHours)*2)/2);
-  const totalHoursHighAdj=Math.ceil((p75+extraDriveHours)*2)/2;
+  let totalHoursLowAdj=Math.max(1,Math.floor((p25+extraDriveHours)*2)/2);
+  let totalHoursHighAdj=Math.ceil((p75+extraDriveHours)*2)/2;
 
   // Multi-day awareness: one work day is capped at 9.5 hrs. If the estimated total exceeds
   // that, the job spans multiple days (days = ceil(total ÷ 9.5)). Total hours and total cost
@@ -24103,6 +24177,10 @@ function generateAIQuote(isRecalc){
   const MAX_DAY_HOURS=9.5;
   const _estTotalMid=(totalHoursLowAdj+totalHoursHighAdj)/2;
   const estDays=Math.max(1,Math.ceil(_estTotalMid/MAX_DAY_HOURS));
+  // At most 2 hours between low and high per day (2026-12-01, David): the whole move's range is held to
+  // 2 hrs × days, centred on the middle of the estimate.
+  {const _c=_aiCapDayRange(totalHoursLowAdj/estDays,totalHoursHighAdj/estDays,_estTotalMid/estDays,1);
+   if(_c[1]-_c[0]<(totalHoursHighAdj-totalHoursLowAdj)/estDays){totalHoursLowAdj=Math.round(_c[0]*estDays*2)/2;totalHoursHighAdj=Math.round(_c[1]*estDays*2)/2;}}
   if(!inputs.men&&estDays>1&&!_aiAutoGaveUp){
     if(_aiAutoMenOrig==null)_aiAutoMenOrig=men;
     // A bigger crew (up to 8) that finishes in one day beats two short days. If even 8 can't,
@@ -24121,7 +24199,7 @@ function generateAIQuote(isRecalc){
   const totalMin=labourMin+fuelEstimate+(packingMaterials||0)+matFee;
   const totalMax=labourMax+fuelEstimate+(packingMaterials||0)+matFee;
 
-  const isOutsideSF=inputs.loadZip&&inputs.unloadZip&&(!isSFZip(inputs.loadZip)||!isSFZip(inputs.unloadZip));
+  const isOutsideSF=inputs.loadZip&&inputs.unloadZip&&(!isSFZip(inputs.loadZip)||!isSFZip(inputs.unloadZip)||(inputs.loadZip2&&!isSFZip(inputs.loadZip2))||(inputs.unloadZip2&&!isSFZip(inputs.unloadZip2)));
 
   const overCount=scored.filter(j=>j.actualHours&&j.quotedHoursMax&&j.actualHours>j.quotedHoursMax).length;
   const overRate=Math.round(overCount/scored.filter(j=>j.quotedHoursMax).length*100)||0;
@@ -24145,7 +24223,7 @@ function generateAIQuote(isRecalc){
       <div style="padding:10px 12px;background:var(--surface2);border-radius:var(--radius)">
         <div style="font-size:10.5px;color:var(--text3);margin-bottom:3px">Est. labour hours</div>
         <div style="font-size:16px;font-weight:600">${totalHoursLowAdj}–${totalHoursHighAdj} hrs${estDays>1?' total':''}</div>
-        <div style="font-size:10.5px;color:var(--text3);margin-top:2px">${estDays>1?'📅 '+estDays+'-day job · ~'+perDayLow+'–'+perDayHigh+' hrs/day (9.5h/day max)':(extraDriveHours>0?'incl. ~'+Math.round(extraDriveHours*60)+'min drive time':'clock starts on arrival')}</div>
+        <div style="font-size:10.5px;color:var(--text3);margin-top:2px">${estDays>1?'📅 '+estDays+'-day job · ~'+perDayLow+'–'+perDayHigh+' hrs/day (9.5h/day max)':((extraDriveHours-_stopHrs)>0?'incl. ~'+Math.round((extraDriveHours-_stopHrs)*60)+'min drive time':'clock starts on arrival')}${_stopHrs>0?' · incl. ~'+Math.round(_stopHrs*60)+'min for the 2nd '+_stops.label:''}</div>
       </div>
       <div style="padding:10px 12px;background:var(--surface2);border-radius:var(--radius)${crewMismatch?';border-left:3px solid #b7860b':''}">
         <div style="font-size:10.5px;color:var(--text3);margin-bottom:3px">Suggested crew</div>
@@ -24269,6 +24347,7 @@ function renderAIQuote(){
   try{_syncContainerField('ai');}catch(_){}   // build the size options first so the draft value can land
   restoreAIQuoteDraft();
   try{_syncContainerField('ai');}catch(_){}
+  try{_aiToggleStops();}catch(_){}
   const all=getJobTrainingData();
   document.getElementById('ai-training-count').textContent=all.length+' training records ('+(SPREADSHEET_TRAINING.length)+' from spreadsheet, '+((db.aiTraining||[]).length)+' from completed jobs)';
   // Render the Quoting Rules card — grouped by category
