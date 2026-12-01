@@ -607,6 +607,7 @@ input[type=number]{-moz-appearance:textfield}
       <div class="tabs">
         <div class="tab active" onclick="setPayrollTab('employees',this)">Employees</div>
         <div class="tab" onclick="setPayrollTab('weekly',this)">Weekly Payroll</div>
+        <div class="tab" onclick="setPayrollTab('safe',this)">💵 Safe</div>
         <div class="tab" onclick="setPayrollTab('transactions',this)">Cash Transactions</div>
         <div class="tab" onclick="setPayrollTab('summary',this)">Year-End Summary</div>
       </div>
@@ -667,6 +668,29 @@ input[type=number]{-moz-appearance:textfield}
       </div>
 
       
+      <div id="payroll-safe" style="display:none">
+        <div class="filter-bar" style="margin-bottom:12px;justify-content:space-between">
+          <div style="display:flex;gap:8px;align-items:center"><span style="font-size:12px;color:var(--text2);font-weight:500">Year:</span><select id="safe-year" onchange="renderSafe()" style="width:auto;font-size:12.5px;padding:5px 10px"></select></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn btn-sm" onclick="openSafeEntry('petty')">− Petty cash</button>
+            <button class="btn btn-sm" onclick="openSafeEntry('dist')">− Distribution</button>
+            <button class="btn btn-sm" onclick="openSafeEntry('loan')">− Loan to employee</button>
+            <button class="btn btn-sm" onclick="openSafeEntry('repay')">+ Loan repaid</button>
+            <button class="btn btn-sm" onclick="openSafeEntry('in')">+ Other cash in</button>
+            <button class="btn btn-sm" onclick="openSafeEntry('outother')">− Other cash out</button>
+            <button class="btn btn-primary btn-sm" onclick="openSafeEntry('count')">🔢 Count the safe</button>
+          </div>
+        </div>
+        <div class="stats-grid" id="safe-stats" style="margin-bottom:14px"></div>
+        <div id="safe-loans" style="margin-bottom:14px"></div>
+        <div class="card"><div class="card-header"><div class="card-title">Safe ledger</div><div style="font-size:11.5px;color:var(--text3)">Cash jobs and payroll are added automatically · newest first</div></div>
+          <div class="card-body" style="padding:0;overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead><tr>
+            <th style="padding:8px 12px;text-align:left;border-bottom:1px solid var(--border);font-size:10.5px;color:var(--text2);font-weight:500">DATE</th>
+            <th style="padding:8px 12px;text-align:left;border-bottom:1px solid var(--border);font-size:10.5px;color:var(--text2);font-weight:500">WHAT</th>
+            <th style="padding:8px 12px;text-align:right;border-bottom:1px solid var(--border);font-size:10.5px;color:var(--text2);font-weight:500">IN / OUT</th>
+            <th style="padding:8px 12px;text-align:right;border-bottom:1px solid var(--border);font-size:10.5px;color:var(--text2);font-weight:500">IN SAFE</th>
+            <th style="padding:8px 12px;border-bottom:1px solid var(--border)"></th></tr></thead><tbody id="safe-ledger"></tbody></table></div></div>
+      </div>
       <div id="payroll-transactions" style="display:none">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
           <div style="font-size:13px;color:var(--text2)">Track ad hoc cash in and out.</div>
@@ -684,6 +708,10 @@ input[type=number]{-moz-appearance:textfield}
             <option>Gas</option>
             <option>Miscellaneous expense</option>
             <option>Other income</option>
+            <option>Petty cash</option>
+            <option>Distribution</option>
+            <option>Loan to employee</option>
+            <option>Loan repayment</option>
           </select>
         </div>
         <div class="card"><div class="card-body" style="padding:0">
@@ -2855,6 +2883,26 @@ input[type=number]{-moz-appearance:textfield}
 </div>
 
 
+<div class="modal-bg" id="modal-safe-entry">
+  <div class="modal" style="max-width:440px">
+    <div class="modal-header"><div class="modal-title" id="se2-title">Safe</div><button class="modal-close" onclick="closeModal('safe-entry')">✕</button></div>
+    <div class="modal-body">
+      <input type="hidden" id="se2-kind">
+      <div class="form-grid form-grid-2">
+        <div class="form-group"><label>Date *</label><input type="date" id="se2-date"></div>
+        <div class="form-group"><label id="se2-amount-label">Amount ($) *</label><input type="number" id="se2-amount" placeholder="0.00" step="0.01"></div>
+        <div class="form-group full" id="se2-emp-wrap"><label>Employee *</label><select id="se2-emp"></select></div>
+        <div class="form-group full" id="se2-who-wrap"><label>Who took it *</label><input type="text" id="se2-who" list="se2-who-list" placeholder="e.g. Dave"><datalist id="se2-who-list"><option value="Dave"><option value="John"></datalist></div>
+        <div class="form-group full"><label id="se2-desc-label">What was it for?</label><input type="text" id="se2-desc" placeholder=""></div>
+      </div>
+      <div id="se2-help" style="font-size:11.5px;color:var(--text3)"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('safe-entry')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveSafeEntry()">Save</button>
+    </div>
+  </div>
+</div>
 <div class="modal-bg" id="modal-add-transaction">
   <div class="modal" style="max-width:420px">
     <div class="modal-header"><div class="modal-title">Cash transaction</div><button class="modal-close" onclick="closeModal('add-transaction')">✕</button></div>
@@ -17590,12 +17638,13 @@ function fmtWeekLabel(satStr){
 function setPayrollTab(tab,el){
   document.querySelectorAll('#page-payroll .tab').forEach(t=>t.classList.remove('active'));
   el.classList.add('active');
-  ['employees','weekly','transactions','summary'].forEach(t=>{
+  ['employees','weekly','safe','transactions','summary'].forEach(t=>{
     document.getElementById('payroll-'+t).style.display=t===tab?'':'none';
   });
   if(tab==='employees')renderEmployees();
   if(tab==='weekly')initWeeklyTab();
   if(tab==='transactions')renderTransactions();
+  if(tab==='safe')renderSafe();
   if(tab==='summary')renderYearSummary();
 }
 
@@ -18010,7 +18059,7 @@ function renderTransactions(){
   const yr=yearSel.value||thisYear;
   const typeF=document.getElementById('txn-type-filter').value;
   const catF=document.getElementById('txn-cat-filter').value;
-  let txns=db.cashTransactions.filter(t=>t.date?.startsWith(yr));
+  let txns=db.cashTransactions.filter(t=>t.date?.startsWith(yr)&&t.type!=='count');   // safe counts live on the Safe tab
   if(typeF)txns=txns.filter(t=>t.type===typeF);
   if(catF)txns=txns.filter(t=>t.cat===catF);
   txns=[...txns].sort((a,b)=>b.date?.localeCompare(a.date));
@@ -18023,6 +18072,141 @@ function renderTransactions(){
   </tr>`).join(''):`<tr><td colspan="5"><div class="empty-state"><div class="empty-title">No transactions</div></div></td></tr>`;
 }
 
+
+// ══════════════════════════════════════
+// 💵 SAFE (2026-12-01, David)
+// ══════════════════════════════════════
+// A running balance of the cash in the safe. Every calendar year starts at $0. Added automatically:
+// cash received from completed jobs (cash payments and later cash payments on the job) and cash
+// cancellation fees go IN; each payroll week's cash wages and gas go OUT on that week's Friday.
+// Entered by hand (stored in db.cashTransactions, so they also show in Cash Transactions and the
+// Year-End Summary): petty cash, distributions (Dave / John), loans to employees and loan repayments
+// (cash handed back), other cash in / out. A SAFE COUNT (type 'count') records what was actually in
+// the safe on a date: the balance continues from the latest count, and the difference from what was
+// expected is shown, so a gap is visible instead of silently carrying on.
+const SAFE_KINDS={
+  petty:{type:'out',cat:'Petty cash',title:'Petty cash out',desc:'What was it for?',ph:'e.g. tape and bungee cords'},
+  dist:{type:'out',cat:'Distribution',title:'Distribution (owner)',desc:'Note (optional)',ph:'',who:true},
+  loan:{type:'out',cat:'Loan to employee',title:'Loan to an employee',desc:'Note (optional)',ph:'e.g. car repair',emp:true},
+  repay:{type:'in',cat:'Loan repayment',title:'Loan paid back (cash)',desc:'Note (optional)',ph:'',emp:true},
+  in:{type:'in',cat:'Other income',title:'Other cash in',desc:'What was it?',ph:'e.g. sold old boxes'},
+  outother:{type:'out',cat:'Miscellaneous expense',title:'Other cash out',desc:'What was it for?',ph:''},
+  count:{type:'count',cat:'Safe count',title:'🔢 Count the safe',desc:'Note (optional)',ph:'e.g. counted by Dave',amountLabel:'Cash counted in the safe ($) *'}
+};
+function openSafeEntry(kind){
+  initPayrollDB();const k=SAFE_KINDS[kind];if(!k)return;
+  const g=id=>document.getElementById(id);
+  g('se2-kind').value=kind;g('se2-title').textContent=k.title;g('se2-date').value=new Date().toISOString().split('T')[0];
+  g('se2-amount').value='';g('se2-desc').value='';g('se2-who').value='';g('se2-desc').placeholder=k.ph||'';g('se2-desc-label').textContent=k.desc;
+  g('se2-amount-label').textContent=k.amountLabel||'Amount ($) *';
+  g('se2-emp-wrap').style.display=k.emp?'':'none';g('se2-who-wrap').style.display=k.who?'':'none';
+  const emps=(db.employees||[]).filter(e=>e&&(e.active!==false||_safeLoanBalances()[e.id]));
+  g('se2-emp').innerHTML='<option value="">Select…</option>'+emps.map(e=>{const bal=_safeLoanBalances()[e.id]||0;return '<option value="'+e.id+'">'+escHtml(e.name)+(bal?' (owes $'+bal.toFixed(2)+')':'')+'</option>';}).join('');
+  const exp=_safeBalance(new Date().getFullYear().toString());
+  g('se2-help').textContent=kind==='count'?'MoveDesk expects about '+fmtMoney(exp.balance)+' in the safe right now. The balance carries on from what you count.':(kind==='repay'?'Record cash the employee handed back. Their remaining balance updates in Loans.':'');
+  openModal('safe-entry');
+}
+function saveSafeEntry(){
+  const g=id=>document.getElementById(id);const kind=g('se2-kind').value;const k=SAFE_KINDS[kind];if(!k)return;
+  const amount=Math.round(Number(g('se2-amount').value)*100)/100;const date=g('se2-date').value;
+  if(!date){showToast('Please pick a date.');return;}
+  if(!(amount>0)&&!(kind==='count'&&g('se2-amount').value!=='')){showToast('Please enter an amount.');return;}
+  const empId=k.emp?g('se2-emp').value:'';const who=k.who?g('se2-who').value.trim():'';
+  if(k.emp&&!empId){showToast('Please pick the employee.');return;}
+  if(k.who&&!who){showToast('Please enter who took it.');return;}
+  const emp=empId?(db.employees||[]).find(e=>e.id===empId):null;
+  const note=g('se2-desc').value.trim();
+  if(kind==='petty'&&!note){showToast('Please say what it was for.');return;}
+  const desc=kind==='dist'?('Distribution — '+who+(note?' · '+note:'')):kind==='loan'?('Loan to '+(emp?emp.name:'')+(note?' · '+note:'')):kind==='repay'?('Loan repaid by '+(emp?emp.name:'')+(note?' · '+note:'')):kind==='count'?('Safe counted'+(note?' · '+note:'')):note;
+  initPayrollDB();
+  db.cashTransactions.push({id:uid(),date,type:k.type,desc,cat:k.cat,amount,empId:empId||undefined,person:who||undefined,createdAt:new Date().toISOString().split('T')[0]});
+  saveDB();closeModal('safe-entry');renderSafe();showToast('✓ Saved');
+}
+// Cash in from jobs, per payment (date, amount, label).
+function _safeJobCash(yr){
+  const out=[];
+  (db.completedJobs||[]).forEach(j=>{
+    if(!j)return;
+    if(j.payment==='Cash'&&Number(j.paid)>0&&String(j.date||'').startsWith(yr))out.push({date:j.date,amount:Number(j.paid),what:'Cash job — '+(j.name||''),auto:'job',ref:j.id});
+    (j.paymentHistory||[]).forEach(p=>{
+      if(!p||p.correction||p.method!=='Cash'||!(Number(p.amount)>0))return;
+      if(j.payment==='Cash'&&p.notes==='split payment')return;   // already counted in j.paid
+      const d=p.date||j.date;if(!String(d||'').startsWith(yr))return;
+      out.push({date:d,amount:Number(p.amount),what:'Cash payment — '+(j.name||'')+(p.notes&&p.notes!=='split payment'?' · '+p.notes:''),auto:'job',ref:j.id});
+    });
+  });
+  (db.leads||[]).forEach(l=>(l.cancellationFees||[]).forEach(f=>{if(f&&f.method==='Cash'&&Number(f.amount)>0&&String(f.date||'').startsWith(yr))out.push({date:f.date,amount:Number(f.amount),what:'Cancellation fee (cash) — '+(l.name||''),auto:'fee'});}));
+  return out;
+}
+// Cash wages + gas per payroll week, paid out on the week's Friday.
+function _safePayroll(yr){
+  const out=[];
+  Object.entries(db.weeklyPayroll||{}).forEach(([k,w])=>{
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(k)||!w||typeof w!=='object')return;
+    const d=new Date(k+'T12:00:00');d.setDate(d.getDate()+6);const fri=d.toISOString().split('T')[0];
+    if(!fri.startsWith(yr))return;
+    let wages=0;(db.employees||[]).forEach(e=>{const hrs=(Number(w.hours&&w.hours[e.id])||0)+(Number(w.sickHours&&w.sickHours[e.id])||0)+(Number(w.holidayHours&&w.holidayHours[e.id])||0);
+      const ov=w.overrides&&w.overrides[e.id];wages+=(ov!=null&&ov!==''&&!isNaN(Number(ov)))?Number(ov):calcCashOwed(e,hrs);});
+    const gas=(Array.isArray(w.gas)?w.gas:[]).reduce((s,g)=>s+(Number(g&&g.amount)||0),0);
+    if(wages>0)out.push({date:fri,amount:-Math.round(wages*100)/100,what:'Cash wages — '+fmtWeekLabel(k),auto:'pay'});
+    if(gas>0)out.push({date:fri,amount:-Math.round(gas*100)/100,what:'Gas paid — '+fmtWeekLabel(k),auto:'pay'});
+  });
+  return out;
+}
+function _safeLoanBalances(){
+  const b={};(db.cashTransactions||[]).forEach(t=>{if(!t||!t.empId)return;if(t.cat==='Loan to employee')b[t.empId]=(b[t.empId]||0)+Number(t.amount||0);if(t.cat==='Loan repayment')b[t.empId]=(b[t.empId]||0)-Number(t.amount||0);});
+  Object.keys(b).forEach(k=>{b[k]=Math.round(b[k]*100)/100;if(Math.abs(b[k])<0.005)delete b[k];});return b;
+}
+// Builds the year's ledger with a running balance. Starts at $0 on Jan 1; a safe count resets the
+// running balance to what was counted (the difference is kept on the row).
+function _safeBalance(yr){
+  const rows=[].concat(_safeJobCash(yr),_safePayroll(yr));
+  (db.cashTransactions||[]).forEach(t=>{if(!t||!String(t.date||'').startsWith(yr))return;
+    if(t.type==='count')rows.push({date:t.date,count:Number(t.amount)||0,what:t.desc||'Safe counted',id:t.id,manual:true});
+    else rows.push({date:t.date,amount:(t.type==='in'?1:-1)*(Number(t.amount)||0),what:(t.desc||t.cat||'')+(t.cat&&t.desc&&!String(t.desc).startsWith(t.cat)&&!/^(Distribution|Loan)/.test(t.desc)?' ('+t.cat+')':''),id:t.id,manual:true,cat:t.cat});});
+  // Same day: movements first, the count last (a count is what was there at the end of that day).
+  rows.sort((a,b)=>String(a.date).localeCompare(String(b.date))||((a.count!=null)-(b.count!=null)));
+  let bal=0,tin=0,tout=0,lastCount=null;
+  rows.forEach(r=>{if(r.count!=null){r.diff=Math.round((r.count-bal)*100)/100;bal=r.count;lastCount=r;}else{bal=Math.round((bal+r.amount)*100)/100;if(r.amount>0)tin+=r.amount;else tout-=r.amount;}r.balance=bal;});
+  return {rows,balance:bal,tin,tout,lastCount};
+}
+function deleteSafeEntry(id){
+  if(window._pendingDeleteSafe!==id){window._pendingDeleteSafe=id;showToast('Click ✕ again to delete');setTimeout(()=>{if(window._pendingDeleteSafe===id)window._pendingDeleteSafe=null;},4000);return;}
+  db.cashTransactions=(db.cashTransactions||[]).filter(t=>t.id!==id);window._pendingDeleteSafe=null;saveDB();renderSafe();showToast('Deleted');
+}
+function renderSafe(){
+  initPayrollDB();
+  const sel=document.getElementById('safe-year');if(!sel)return;
+  const thisYr=new Date().getFullYear().toString();
+  const yrs=[...new Set([thisYr,...(db.cashTransactions||[]).map(t=>String(t.date||'').slice(0,4)),...Object.keys(db.weeklyPayroll||{}).map(k=>k.slice(0,4))].filter(y=>/^\d{4}$/.test(y)))].sort().reverse();
+  const cur=sel.value||thisYr;sel.innerHTML=yrs.map(y=>'<option'+(y===cur?' selected':'')+'>'+y+'</option>').join('');
+  const S=_safeBalance(cur);
+  const sumCat=c=>(db.cashTransactions||[]).filter(t=>t.cat===c&&String(t.date||'').startsWith(cur)).reduce((x,t)=>x+(Number(t.amount)||0),0);
+  const jobsIn=S.rows.filter(r=>r.auto==='job'||r.auto==='fee').reduce((x,r)=>x+r.amount,0);
+  const payOut=-S.rows.filter(r=>r.auto==='pay').reduce((x,r)=>x+r.amount,0);
+  const lc=S.lastCount;
+  document.getElementById('safe-stats').innerHTML=
+    '<div class="stat-card"><div class="stat-label">'+(cur===thisYr?'Cash in the safe now':'Cash in the safe at year end')+'</div><div class="stat-value '+(S.balance<0?'owe-badge':'')+'">'+fmtMoney(S.balance)+'</div><div class="stat-sub">'+(lc?'Last counted '+fmtDate(lc.date)+': '+fmtMoney(lc.count):'Not counted yet this year')+'</div></div>'
+    +'<div class="stat-card"><div class="stat-label">Cash from jobs</div><div class="stat-value">'+fmtMoney(jobsIn)+'</div><div class="stat-sub">'+cur+'</div></div>'
+    +'<div class="stat-card"><div class="stat-label">Wages &amp; gas paid</div><div class="stat-value">'+fmtMoney(payOut)+'</div><div class="stat-sub">from payroll</div></div>'
+    +'<div class="stat-card"><div class="stat-label">Distributions</div><div class="stat-value">'+fmtMoney(sumCat('Distribution'))+'</div><div class="stat-sub">Petty cash '+fmtMoney(sumCat('Petty cash'))+'</div></div>'
+    +(lc&&Math.abs(lc.diff)>=1?'<div class="stat-card" style="border-color:var(--amber)"><div class="stat-label">Last count vs expected</div><div class="stat-value" style="color:var(--amber)">'+(lc.diff>0?'+':'−')+fmtMoney(Math.abs(lc.diff))+'</div><div class="stat-sub">'+(lc.diff>0?'more':'less')+' than MoveDesk expected</div></div>':'');
+  // Loans
+  const bal=_safeLoanBalances();const names=Object.keys(bal);
+  document.getElementById('safe-loans').innerHTML=names.length?'<div class="card"><div class="card-header"><div class="card-title">Employee loans outstanding</div></div><div class="card-body">'
+    +names.map(id=>{const e=(db.employees||[]).find(x=>x.id===id);const hist=(db.cashTransactions||[]).filter(t=>t.empId===id&&(t.cat==='Loan to employee'||t.cat==='Loan repayment')).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+      return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border2);flex-wrap:wrap"><div><strong>'+escHtml(e?e.name:'(removed employee)')+'</strong> owes <strong style="color:var(--danger)">'+fmtMoney(bal[id])+'</strong><div style="font-size:11.5px;color:var(--text3)">'+hist.map(t=>fmtDate(t.date)+' '+(t.cat==='Loan repayment'?'paid back ':'lent ')+fmtMoney(t.amount)).join(' · ')+'</div></div>'
+        +'<button class="btn btn-sm" onclick="openSafeEntry(\'repay\');document.getElementById(\'se2-emp\').value=\''+id+'\'">+ Record repayment</button></div>';}).join('')+'</div></div>':'';
+  // Ledger, newest first
+  const rows=S.rows.slice().reverse();
+  document.getElementById('safe-ledger').innerHTML=rows.length?rows.map(r=>'<tr'+(r.count!=null?' style="background:var(--info-light)"':'')+'>'
+    +'<td style="padding:8px 12px;border-bottom:1px solid var(--border);font-family:\'DM Mono\',monospace;font-size:12px;white-space:nowrap">'+fmtDate(r.date)+'</td>'
+    +'<td style="padding:8px 12px;border-bottom:1px solid var(--border)">'+escHtml(r.what)+(r.auto?' <span class="badge pill-gray" style="font-size:9.5px">auto</span>':'')+(r.count!=null&&Math.abs(r.diff)>=0.01?' <span style="color:var(--amber);font-size:11.5px">('+(r.diff>0?'+':'−')+fmtMoney(Math.abs(r.diff))+' vs expected)</span>':'')+'</td>'
+    +'<td style="padding:8px 12px;border-bottom:1px solid var(--border);text-align:right;font-family:\'DM Mono\',monospace;font-weight:600;color:'+(r.count!=null?'var(--info)':(r.amount>=0?'var(--accent)':'var(--danger)'))+'">'+(r.count!=null?'counted':(r.amount>=0?'+':'−')+fmtMoney(Math.abs(r.amount)))+'</td>'
+    +'<td style="padding:8px 12px;border-bottom:1px solid var(--border);text-align:right;font-family:\'DM Mono\',monospace">'+fmtMoney(r.balance)+'</td>'
+    +'<td style="padding:8px 12px;border-bottom:1px solid var(--border);text-align:right">'+(r.manual?'<button class="btn btn-sm" style="padding:2px 8px" onclick="deleteSafeEntry(\''+r.id+'\')">✕</button>':'')+'</td></tr>').join('')
+    :'<tr><td colspan="5"><div class="empty-state"><div class="empty-title">Nothing yet for '+cur+'</div><div class="empty-sub">Cash jobs and payroll appear here automatically. Start with 🔢 Count the safe.</div></div></td></tr>';
+}
 // ── YEAR-END SUMMARY ──
 function renderYearSummary(){
   initPayrollDB();
