@@ -9549,7 +9549,8 @@ function buildCalUrl(l,type,date){
     startHour=String(h).padStart(2,'0')+mins;
     endHour=String(Math.min(h+1,23)).padStart(2,'0')+mins;
   }
-  const title=`${type} Estimate — ${l.name} | CareMore Moving`;
+  // Short title (2026-12-01, David): just the customer's first name and "Estimate".
+  const title=(String(l.name||'').trim().split(/\s+/)[0]||'Customer')+' Estimate';
   const lines=[];
   // Office notes first — internal only
   if(l.estimateOfficeNotes)lines.push('🔒 OFFICE NOTES ONLY',l.estimateOfficeNotes.toUpperCase(),'');
@@ -9570,6 +9571,8 @@ function buildCalUrl(l,type,date){
   lines.push('');
   // Move details
   lines.push('🏠 MOVE DETAILS');
+  // Preferred moving date (2026-12-01, David) — the date the customer wants to move.
+  lines.push(`Preferred move date: ${l.date?(l.date==='TBD'?'TBD':fmtDate(l.date)):'Not given yet'}`);
   if(l.size)lines.push(`Home size: ${l.size}`);
   if(l.sqft)lines.push(`Square footage: ${l.sqft} sqft`);
   if(l.moveType)lines.push(`Type of move: ${l.moveType}`);
