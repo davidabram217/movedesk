@@ -22995,6 +22995,17 @@ function _aiEstYourQuote(e){
     const bj=!cj&&e.bookedJobId?(db.bookedJobs||[]).find(b=>b.id===e.bookedJobId):null;
     const lead=(db.leads||[]).find(l=>l.id===e.leadId);
     const qi=resolveQuotedInfo(cj||(bj?{...bj,bookedJobId:bj.id}:null)||{name:lead?lead.name:e.leadName,leadId:e.leadId});
+    // Split pack / move estimate (2026-12-01): compare with the quote's MOVE day(s) only — the days
+    // after the pack day(s) — not the whole quote, which includes the packing.
+    if(e.split){
+      const lid=e.leadId||(cj&&cj.leadId)||(bj&&bj.leadId);
+      const qs=(db.quotes||[]).filter(q=>q&&q.leadId===lid&&(q.status==='accepted'||q.status==='sent')&&Array.isArray(q.days)&&q.days.length>1)
+        .sort((a,b)=>(b.status==='accepted')-(a.status==='accepted')||String(b.sentAt||'').localeCompare(String(a.sentAt||'')));
+      const q=qs[0];
+      if(q){const mv=q.days.slice(Math.min(q.days.length-1,Math.max(1,e.packDays||1)));
+        const lo2=mv.reduce((x,d)=>x+(Number(d.hrsMin)||0),0),hi2=mv.reduce((x,d)=>x+(Number(d.hrsMax)||0),0);
+        if(lo2||hi2)return {low:lo2||hi2,high:Math.max(lo2,hi2),crew:Math.max(0,...mv.map(d=>Number(d.crew)||0))||null,moveDaysOnly:true};}
+    }
     const lo=Number(qi&&qi.quotedHoursMin)||0,hi=Number(qi&&qi.quotedHoursMax)||lo;
     return (lo||hi)?{low:lo||hi,high:Math.max(lo,hi),crew:Number(qi.quotedCrew)||null}:null;
   }catch(err){return null;}
