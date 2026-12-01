@@ -7504,6 +7504,14 @@ function renderPipeline(){const stages=['New','Need to follow up','Need to send 
   const rqBadge=(l.roughQuoteMin||l.roughQuoteDate)?`<span class="badge pill-amber" style="font-size:10px">$${(l.roughQuoteMin||0).toLocaleString()}${l.roughQuoteMax&&l.roughQuoteMax!==l.roughQuoteMin?'–$'+l.roughQuoteMax.toLocaleString():''}</span>`:'';
   return `<div class="pipeline-card" onclick="viewLead('${l.id}')"><div class="pipeline-card-name">${l.name}</div><div class="pipeline-card-meta">${l.size||'Size TBD'} · ${fmtDate(l.date)}</div><div class="pipeline-card-footer">${sourceBadge(l.source,l.sourceDetail)} ${l.estimateType?estBadge(l.estimateType):rqBadge||'<span class="badge pill-gray">No estimate</span>'}</div></div>`;
 }).join(''):'<div style="font-size:11px;color:var(--text3);padding:10px;text-align:center">No leads</div>'}</div></div>`;}).join('');}
+// Who sent the estimate (2026-12-01): shown next to "Estimate pending" in the leads list view. The
+// latest sent quote's "Sent by", else the estimate / rough quote sender recorded on the lead.
+function _leadSentByName(l){
+  if(!l||!['Estimate sent','Summary + rough quote'].includes(l.status))return '';
+  const qs=(db.quotes||[]).filter(q=>q&&q.leadId===l.id&&q.sentBy&&(q.status==='sent'||q.status==='accepted'))
+    .sort((a,b)=>String(b.sentAt||b.createdAt||'').localeCompare(String(a.sentAt||a.createdAt||'')));
+  return String((qs[0]&&qs[0].sentBy)||l.estimateSentBy||l.roughQuoteSentBy||'').trim();
+}
 function renderLeadsTable(){
   // Filter rules — keep this simple. A lead is hidden ONLY if its own status is terminal
   // (Did not book / Booked / Completed). We deliberately do NOT auto-hide based on whether
@@ -7540,7 +7548,7 @@ function renderLeadsTable(){
     if(aCreated!==bCreated)return bCreated.localeCompare(aCreated);
     return (b.id||'').localeCompare(a.id||'');
   });
-  if(leadFilter.text){const q=leadFilter.text.toLowerCase();leads=leads.filter(l=>(l.name||'').toLowerCase().includes(q)||(l.phone||'').includes(leadFilter.text)||(l.email||'').toLowerCase().includes(q)||_notesHit(l,q));}if(leadFilter.source)leads=leads.filter(l=>l.source===leadFilter.source);if(leadFilter.est)leads=leads.filter(l=>l.estimateType===leadFilter.est);document.getElementById('leads-tbody').innerHTML=leads.length?leads.map(l=>`<tr><td class="td-name" style="cursor:pointer" onclick="viewLead('${l.id}')">${l.name}</td><td class="td-mono">${l.phone||'\u2014'}</td><td class="td-mono">${fmtDate(l.date)}</td>${leadAgeCell(l.createdAt)}<td>${l.size||'—'}</td><td>${sourceBadge(l.source,l.sourceDetail)}</td><td>${l.estimateType?estBadge(l.estimateType):'—'}</td><td>${statusBadge(l.status)}</td><td><div style="display:flex;gap:5px"><button class="btn btn-secondary btn-sm" onclick="viewLead('${l.id}')">View</button><button class="btn btn-primary btn-sm" onclick="openBooking('${l.id}')">Book</button><button class="btn btn-danger btn-sm" onclick="deleteLead('${l.id}')">✕</button></div></td></tr>`).join(''):`<tr><td colspan="9"><div class="empty-state"><div class="empty-icon">◎</div><div class="empty-title">No active leads</div><div class="empty-sub">Click "+ New Lead" to add one</div></div></td></tr>`;
+  if(leadFilter.text){const q=leadFilter.text.toLowerCase();leads=leads.filter(l=>(l.name||'').toLowerCase().includes(q)||(l.phone||'').includes(leadFilter.text)||(l.email||'').toLowerCase().includes(q)||_notesHit(l,q));}if(leadFilter.source)leads=leads.filter(l=>l.source===leadFilter.source);if(leadFilter.est)leads=leads.filter(l=>l.estimateType===leadFilter.est);document.getElementById('leads-tbody').innerHTML=leads.length?leads.map(l=>`<tr><td class="td-name" style="cursor:pointer" onclick="viewLead('${l.id}')">${l.name}</td><td class="td-mono">${l.phone||'\u2014'}</td><td class="td-mono">${fmtDate(l.date)}</td>${leadAgeCell(l.createdAt)}<td>${l.size||'—'}</td><td>${sourceBadge(l.source,l.sourceDetail)}</td><td>${l.estimateType?estBadge(l.estimateType):'—'}</td><td>${statusBadge(l.status)}${(function(){const w=_leadSentByName(l);return w?' <span style="font-size:11px;color:var(--text2);white-space:nowrap">· '+escHtml(w)+'</span>':'';})()}</td><td><div style="display:flex;gap:5px"><button class="btn btn-secondary btn-sm" onclick="viewLead('${l.id}')">View</button><button class="btn btn-primary btn-sm" onclick="openBooking('${l.id}')">Book</button><button class="btn btn-danger btn-sm" onclick="deleteLead('${l.id}')">✕</button></div></td></tr>`).join(''):`<tr><td colspan="9"><div class="empty-state"><div class="empty-icon">◎</div><div class="empty-title">No active leads</div><div class="empty-sub">Click "+ New Lead" to add one</div></div></td></tr>`;
 }
 function filterLeads(v){leadFilter.text=v;renderLeadsTable();}
 function filterLeadsSource(v){leadFilter.source=v;renderLeadsTable();}
@@ -17736,7 +17744,14 @@ function loadWeek(){
   const activeEmps=db.employees.filter(e=>e.active!==false);
   // Sort by THIS WEEK's saved order (2026-11-19), else the latest order. Each week keeps the order it
   // was arranged in, so rearranging next week never shuffles a past week.
-  const _ord=_weekEmpOrder(currentWeekSat);
+  // A week that hasn't been arranged yet starts in the order the PREVIOUS week showed (2026-12-01,
+  // David) — not the shared "latest order", which the Employees list, another computer or a sync
+  // could have changed, so each new week used to open jumbled. Once the week has any data, that
+  // order is saved on it.
+  let _ord;
+  const _wk=db.weeklyPayroll[currentWeekSat];
+  if(_wk&&Array.isArray(_wk.empOrder)&&_wk.empOrder.length)_ord=_wk.empOrder;
+  else{_ord=_prevWeekShownOrder(currentWeekSat);if(_wk&&typeof _wk==='object'&&_ord.length)_wk.empOrder=_ord.slice();}
   if(_ord.length){
     activeEmps.sort((a,b)=>{
       const ai=_ord.indexOf(a.id);
@@ -17807,6 +17822,20 @@ function rowDrop(e){
   }
   db.settings.empOrder=newOrder;
   saveDB();
+}
+// The order a week is shown in: its own saved order, then everyone who worked that week moved to the
+// top (same rule as loadWeek). Used to start the following week in the same order.
+function _weekShownOrder(key){
+  const w=db.weeklyPayroll&&db.weeklyPayroll[key];if(!w)return [];
+  const base=(Array.isArray(w.empOrder)&&w.empOrder.length)?w.empOrder.slice():((db.settings&&db.settings.empOrder)||[]).slice();
+  (db.employees||[]).forEach(e=>{if(e&&!base.includes(e.id))base.push(e.id);});
+  const worked=id=>Number(w.hours&&w.hours[id])>0||Number(w.sickHours&&w.sickHours[id])>0||Number(w.holidayHours&&w.holidayHours[id])>0
+    ||(Array.isArray(w.gas)?w.gas:[]).some(g=>g&&g.empId===id&&Number(g.amount)>0);
+  return base.filter(worked).concat(base.filter(id=>!worked(id)));
+}
+function _prevWeekShownOrder(key){
+  const prev=Object.keys(db.weeklyPayroll||{}).filter(k=>/^\d{4}-\d{2}-\d{2}$/.test(k)&&k<key).sort().pop();
+  return prev?_weekShownOrder(prev):(((db.settings&&db.settings.empOrder)||[]).slice());
 }
 function _weekEmpOrder(weekKey){
   const w=db.weeklyPayroll&&db.weeklyPayroll[weekKey];
