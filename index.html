@@ -2223,7 +2223,7 @@ input[type=number]{-moz-appearance:textfield}
       <div class="form-grid form-grid-2" style="margin-bottom:16px">
         <div class="form-group"><label>Actual date <span style="font-size:11px;color:var(--text3);font-weight:400">— date the job was done</span></label><input type="date" id="ecj-date"></div>
         <div class="form-group"><label>Crew leader</label><input type="text" id="ecj-crew" placeholder="e.g. John" list="ecj-crew-list"><datalist id="ecj-crew-list"><option value="John"><option value="Dave"></datalist></div>
-        <div class="form-group"><label>Source of job</label><select id="ecj-source"><option value="">Select…</option><option>Yelp</option><option>Google</option><option>ChatGPT</option><option>Referral</option><option>Building</option><option>Realtor</option><option>Stager</option><option>Social media</option><option>Repeat customer</option><option>ZippGo</option><option>Old Folks</option><option>Woodshanti</option><option>Juli Lipprie</option><option>Philippe</option><option>Kuzak</option><option>Storage Out</option><option>Pack Attack</option><option>Moving Company</option><option>Tammy / Libby Organizer</option><option>Unknown</option><option>Other</option></select></div>
+        <div class="form-group"><label>How did they hear about us? (source)</label><select id="ecj-source"><option value="">Select…</option><option>Yelp</option><option>Google</option><option>ChatGPT</option><option>Referral</option><option>Building</option><option>Realtor</option><option>Stager</option><option>Social media</option><option>Repeat customer</option><option>ZippGo</option><option>Old Folks</option><option>Woodshanti</option><option>Juli Lipprie</option><option>Philippe</option><option>Kuzak</option><option>Storage Out</option><option>Pack Attack</option><option>Moving Company</option><option>Tammy / Libby Organizer</option><option>Unknown</option><option>Other</option></select></div>
         <div class="form-group"><label>Move hours <span style="font-size:11px;color:var(--text3);font-weight:400">— movers only</span></label><input type="number" id="ecj-hours" placeholder="0.0" step="0.5"></div>
         <div class="form-group"><label>No. of movers</label><select id="ecj-movers"><option value="">—</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
         <div class="form-group"><label>Pack hours <span style="font-size:11px;color:var(--text3);font-weight:400">— packers only</span></label><input type="number" id="ecj-pack-hours" placeholder="0.0" step="0.5"></div>
@@ -2316,6 +2316,7 @@ input[type=number]{-moz-appearance:textfield}
       <button class="modal-close" onclick="closeModal('edit-completed-multiday')">✕</button>
     </div>
     <div class="modal-body">
+      <div class="form-group full" style="margin-bottom:14px"><label>How did they hear about us? (source)</label><select id="ecjmd-source"><option value="">—</option><option>Yelp</option><option>Google</option><option>ChatGPT</option><option>Referral</option><option>Building</option><option>Realtor</option><option>Stager</option><option>Social media</option><option>Repeat customer</option><option>ZippGo</option><option>Old Folks</option><option>Woodshanti</option><option>Juli Lipprie</option><option>Philippe</option><option>Kuzak</option><option>Storage Out</option><option>Pack Attack</option><option>Moving Company</option><option>Tammy / Libby Organizer</option><option>Unknown</option><option>Other</option></select></div>
       <!-- Job Context (mirrors Create modal) — auto-filled from cj, edit if needed.
            Used for AI quote training so the AI knows the home context, not just hours. -->
       <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">Job context <span style="font-weight:400;text-transform:none;color:var(--text3);font-size:10.5px">— used for AI quote training</span></div>
@@ -2389,7 +2390,7 @@ input[type=number]{-moz-appearance:textfield}
         <div class="form-group"><label>Crew leader</label><input type="text" id="ecjmd-crew"></div>
       </div>
 
-      <div class="form-group full" style="margin-top:8px"><label>Source</label><select id="ecjmd-source"><option value="">—</option><option>Yelp</option><option>Google</option><option>ChatGPT</option><option>Referral</option><option>Building</option><option>Realtor</option><option>Stager</option><option>Social media</option><option>Repeat customer</option><option>ZippGo</option><option>Old Folks</option><option>Woodshanti</option><option>Juli Lipprie</option><option>Philippe</option><option>Kuzak</option><option>Storage Out</option><option>Pack Attack</option><option>Moving Company</option><option>Tammy / Libby Organizer</option><option>Unknown</option><option>Other</option></select></div>
+      
 
       <div class="form-group full" style="margin-top:8px"><label>Notes</label><textarea id="ecjmd-notes" style="min-height:60px"></textarea></div>
 
@@ -2777,9 +2778,22 @@ input[type=number]{-moz-appearance:textfield}
     </div>
     <div class="modal-body">
       
-      <div class="form-grid form-grid-2" style="margin-bottom:16px">
+      <div class="form-grid form-grid-2" style="margin-bottom:8px">
         <div><div style="font-size:10.5px;color:var(--text3);margin-bottom:2px">Phone</div><div id="cv-phone" style="font-size:13.5px"></div></div>
         <div><div style="font-size:10.5px;color:var(--text3);margin-bottom:2px">Email</div><div id="cv-email" style="font-size:13.5px"></div></div>
+        <div><div style="font-size:10.5px;color:var(--text3);margin-bottom:2px">How they heard about us</div><div id="cv-source" style="font-size:13.5px"></div></div>
+      </div>
+      <button class="btn btn-secondary btn-sm" style="margin-bottom:16px" onclick="openEditCustomer()">✏ Edit customer details</button>
+      <div id="cv-edit" style="display:none;margin-bottom:16px;padding:12px;background:var(--surface2);border-radius:var(--radius)">
+        <div class="form-grid form-grid-2">
+          <div class="form-group"><label>Name</label><input type="text" id="cv-e-name"></div>
+          <div class="form-group"><label>Phone</label><input type="text" id="cv-e-phone"></div>
+          <div class="form-group"><label>Email</label><input type="email" id="cv-e-email"></div>
+          <div class="form-group"><label>How did they hear about us?</label><select id="cv-e-source"></select></div>
+          <div class="form-group full"><label>Source details <span style="font-size:11px;font-weight:400;color:var(--text3)">— optional, e.g. who referred them</span></label><input type="text" id="cv-e-source-detail"></div>
+        </div>
+        <div style="font-size:11px;color:var(--text3);margin-bottom:8px">Name, phone and email are updated on all of this customer's leads and jobs. The source is updated on their most recent lead and its jobs.</div>
+        <button class="btn btn-primary btn-sm" onclick="saveEditCustomer()">Save</button> <button class="btn btn-secondary btn-sm" onclick="document.getElementById('cv-edit').style.display='none'">Cancel</button>
       </div>
       
       <div class="form-group" style="margin-bottom:20px">
@@ -20455,6 +20469,8 @@ function viewCustomer(custId){
     (jobCount>1?' · Repeat customer':'');
   document.getElementById('cv-phone').textContent=c.phone||'—';
   document.getElementById('cv-email').textContent=c.email||'—';
+  {const _l=_custLatestLead(custId);const _se=document.getElementById('cv-source');if(_se)_se.textContent=_l&&_l.source?(_l.source+(_l.sourceDetail?' · '+_l.sourceDetail:'')):'—';
+   const _ed=document.getElementById('cv-edit');if(_ed)_ed.style.display='none';}
   document.getElementById('cv-notes').value=c.notes||'';
 
   // Pre-fill new lead button to populate name/phone/email
@@ -20493,6 +20509,35 @@ function viewCustomer(custId){
   openModal('customer-view');
 }
 
+// ✏ Edit customer details (2026-12-01): the Customers screen only let you open completed jobs. Name,
+// phone and email change on the customer and every lead / booked / completed job that belongs to them;
+// the source changes on their most recent lead and its jobs (an earlier job may have come another way).
+function _custLatestLead(custId){
+  const h=getCustomerHistory(custId);
+  return h.leads.slice().sort((a,b)=>String(b.createdAt||b.date||'').localeCompare(String(a.createdAt||a.date||'')))[0]||null;
+}
+function openEditCustomer(){
+  const c=db.customers.find(x=>x.id===currentCustomerId);if(!c)return;
+  const l=_custLatestLead(c.id);const g=id=>document.getElementById(id);
+  g('cv-e-name').value=c.name||'';g('cv-e-phone').value=c.phone||'';g('cv-e-email').value=c.email||'';
+  const src=g('nl-source');g('cv-e-source').innerHTML=src?src.innerHTML:'<option value="">Select…</option>';
+  g('cv-e-source').value=(l&&l.source)||'';g('cv-e-source-detail').value=(l&&l.sourceDetail)||'';
+  g('cv-e-source').disabled=!l;if(!l)g('cv-e-source').title='No lead found for this customer';
+  g('cv-edit').style.display='';
+}
+function saveEditCustomer(){
+  const c=db.customers.find(x=>x.id===currentCustomerId);if(!c)return;const g=id=>document.getElementById(id);
+  const name=g('cv-e-name').value.trim();if(!name){showToast('Please enter a name.');return;}
+  const hist=getCustomerHistory(c.id);   // match with the OLD details before changing them
+  const latest=_custLatestLead(c.id);
+  const phone=g('cv-e-phone').value.trim(),email=g('cv-e-email').value.trim(),now=new Date().toISOString();
+  c.name=name;c.phone=phone;c.email=email;
+  const touch=o=>{o.name=name;o.phone=phone;o.email=email;o._localEditedAt=now;};
+  hist.leads.forEach(touch);hist.jobs.forEach(touch);
+  const leadIds=new Set(hist.leads.map(l=>l.id));(db.bookedJobs||[]).forEach(b=>{if(b&&leadIds.has(b.leadId))touch(b);});
+  if(latest&&!g('cv-e-source').disabled){const src=g('cv-e-source').value;if(src){latest.source=src;latest.sourceDetail=g('cv-e-source-detail').value.trim();_syncJobSource(latest.id,src,latest.sourceDetail);}}
+  saveDB();showToast('✓ Customer details saved');viewCustomer(c.id);renderCustomers();
+}
 function openHistoryItem(id, type){
   closeModal('customer-view');
   if(type==='completed'){
