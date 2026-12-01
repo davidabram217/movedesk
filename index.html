@@ -7507,7 +7507,7 @@ function renderPipeline(){const stages=['New','Need to follow up','Need to send 
 // Who sent the estimate (2026-12-01): shown next to "Estimate pending" in the leads list view. The
 // latest sent quote's "Sent by", else the estimate / rough quote sender recorded on the lead.
 function _leadSentByName(l){
-  if(!l||!['Estimate sent','Summary + rough quote'].includes(l.status))return '';
+  if(!l||!['Estimate sent','Summary + rough quote','Quote accepted'].includes(l.status))return '';
   const qs=(db.quotes||[]).filter(q=>q&&q.leadId===l.id&&q.sentBy&&(q.status==='sent'||q.status==='accepted'))
     .sort((a,b)=>String(b.sentAt||b.createdAt||'').localeCompare(String(a.sentAt||a.createdAt||'')));
   return String((qs[0]&&qs[0].sentBy)||l.estimateSentBy||l.roughQuoteSentBy||'').trim();
