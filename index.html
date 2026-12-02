@@ -1500,6 +1500,7 @@ input[type=number]{-moz-appearance:textfield}
           <option>FaceTime estimate</option>
           <option>Onsite estimate</option>
           <option>Video estimate</option>
+          <option>Unseen quote</option>
           <option value="Quote sent">Quote sent by email</option>
           <option value="Quote sent by text">Text message quote</option>
           <option>Booked on call — no estimate</option>
@@ -9796,7 +9797,8 @@ function toggleBjMultiDay(){
 const _BOOKED_HOW_TO_ESTIMATE_TYPE={
   'FaceTime estimate':'FaceTime',
   'Onsite estimate':'Onsite',
-  'Video estimate':'Video'
+  'Video estimate':'Video',
+  'Unseen quote':'Unseen'     // 2026-12-01: a quote priced without seeing the job counts as Unseen
 };
 
 function bjToggleFlatRate(){
@@ -10216,8 +10218,12 @@ function openBooking(leadId){
      // Pre-select the obvious answer where one exists: an estimate type already on the lead, or
      // a quote that has been sent. Otherwise leave blank so it must be answered deliberately.
      const _q=(db.quotes||[]).filter(x=>x.leadId===l.id&&(x.status==='sent'||x.status==='accepted')).pop();
-     const _fromEt={'FaceTime':'FaceTime estimate','Onsite':'Onsite estimate','Video':'Video estimate'}[l.estimateType||''];
-     _bh.value=l.bookedHow||_fromEt||(_q?'Quote sent':'');
+     // 2026-12-01: a quote built in MoveDesk carries its own estimate type — Unseen → "Unseen quote",
+     // FaceTime / Onsite / Video → that estimate. "Quote sent by email" is for numbers typed in Gmail.
+     const _HOWOF={'FaceTime':'FaceTime estimate','Onsite':'Onsite estimate','Video':'Video estimate','Unseen':'Unseen quote'};
+     const _fromEt=_HOWOF[l.estimateType||''];
+     const _fromQ=_q?(_HOWOF[_q.estimateType||'']||'Unseen quote'):'';
+     _bh.value=l.bookedHow||_fromEt||_fromQ;
    }}
   document.getElementById('bj-date').value=_bjLeadDate(l);
   // Multi-day: when a multi-day QUOTE governs this lead, the existing read-only banner handles it,
