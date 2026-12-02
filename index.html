@@ -7596,7 +7596,8 @@ function renderPipeline(){const stages=['New','Need to follow up','Need to send 
     return (b.id||'').localeCompare(a.id||'');
   });return`<div class="pipeline-col"><div class="pipeline-col-header"><span style="color:${sc[stage]};font-size:10px">${stage}</span><span class="pipeline-col-count">${cards.length}</span></div><div class="pipeline-cards">${cards.length?cards.map(l=>{
   const rqBadge=(l.roughQuoteMin||l.roughQuoteDate)?`<span class="badge pill-amber" style="font-size:10px">$${(l.roughQuoteMin||0).toLocaleString()}${l.roughQuoteMax&&l.roughQuoteMax!==l.roughQuoteMin?'–$'+l.roughQuoteMax.toLocaleString():''}</span>`:'';
-  return `<div class="pipeline-card" onclick="viewLead('${l.id}')"><div class="pipeline-card-name">${l.name}</div><div class="pipeline-card-meta">${l.size||'Size TBD'} · ${fmtDate(l.date)}</div><div class="pipeline-card-footer">${sourceBadge(l.source,l.sourceDetail)} ${l.estimateType?estBadge(l.estimateType):rqBadge||'<span class="badge pill-gray">No estimate</span>'}</div></div>`;
+  const _who=_leadSentByName(l);   // who sent the estimate / quote (2026-12-01)
+  return `<div class="pipeline-card" onclick="viewLead('${l.id}')"><div class="pipeline-card-name">${l.name}${_who?` <span style="font-size:11px;font-weight:400;color:var(--text2)">· ${escHtml(_who)}</span>`:''}</div><div class="pipeline-card-meta">${l.size||'Size TBD'} · ${fmtDate(l.date)}</div><div class="pipeline-card-footer">${sourceBadge(l.source,l.sourceDetail)} ${l.estimateType?estBadge(l.estimateType):rqBadge||'<span class="badge pill-gray">No estimate</span>'}</div></div>`;
 }).join(''):'<div style="font-size:11px;color:var(--text3);padding:10px;text-align:center">No leads</div>'}</div></div>`;}).join('');}
 // Who sent the estimate (2026-12-01): shown next to "Estimate pending" in the leads list view. The
 // latest sent quote's "Sent by", else the estimate / rough quote sender recorded on the lead.
