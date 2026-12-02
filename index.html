@@ -14183,6 +14183,84 @@ function setAccuracyQuote(jobId,quoteId){
   viewCompletedJob(jobId);
   showToast('\u2713 Accuracy now compares against the selected quote');
 }
+// ── How the estimates did, on the completed job (2026-12-02) ─────────────────────────────────────
+// Everything that was estimated for this job, next to what actually happened — worked out live every
+// time the job is opened, so nothing has to be run by hand after completing a job:
+//   • a multi-day quote, DAY BY DAY (pack day vs move day), matched to the completed days by date
+//     (else by order) — the table above only shows the whole job;
+//   • every saved AI estimate linked to this job (directly, or via its lead / booked job): move day
+//     hours (also converted to the crew that actually went), pack day hours, packing materials.
+// The same links feed Analytics, 🎯 AI accuracy and the Packing Materials Calculator.
+function _cjEstimatesHTML(j,quote){
+  try{
+    if(!j)return '';
+    const esc=x=>String(x==null?'':x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    const r2=n=>Math.round(Number(n)*100)/100;
+    const rng=(a,b)=>(a&&b&&a!==b)?r2(a)+'–'+r2(b):r2(a||b);
+    const badge=(act,lo,hi)=>{
+      if(!(act>0)||!(hi>0))return '';
+      if(act>hi)return '<span class="badge pill-amber" style="font-size:10px">+'+r2(act-hi)+' h over</span>';
+      if(lo>0&&act<lo)return '<span class="badge pill-blue" style="font-size:10px">'+r2(lo-act)+' h under</span>';
+      return '<span class="badge pill-green" style="font-size:10px">✓ within</span>';
+    };
+    const row=(label,est,act,b)=>'<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:5px 0;border-top:1px solid var(--border2);font-size:12.5px">'
+      +'<span style="color:var(--text2);min-width:110px">'+label+'</span><span>'+est+' → <strong>'+act+'</strong> '+(b||'')+'</span></div>';
+    const parts=[];
+    // 1) Quote, day by day (multi-day only)
+    const qd=(quote&&!quote._synthetic&&Array.isArray(quote.days))?quote.days:[];
+    const cd=(j.multiDay&&Array.isArray(j.days))?j.days.filter(d=>d&&(Number(d.moveHours)>0||Number(d.packHours)>0)):[];
+    if(qd.length>1&&cd.length){
+      const used=new Set();let out='';
+      qd.forEach((d,i)=>{
+        let k=cd.findIndex((c,ci)=>!used.has(ci)&&c.date&&d.date&&c.date===d.date);
+        if(k<0)k=cd.findIndex((c,ci)=>!used.has(ci)&&ci>=i);
+        if(k<0)k=cd.findIndex((c,ci)=>!used.has(ci));
+        const lbl='Day '+(i+1)+(d.dayLabel?' · '+esc(d.dayLabel):'')+(d.date&&d.date!=='TBD'?' · '+esc(fmtDate(d.date)):'');
+        const est=d.flatRate?'flat rate':((d.crew?d.crew+' × ':'')+rng(Number(d.hrsMin),Number(d.hrsMax))+' h');
+        if(k<0){out+=row(lbl,est,'no matching day','');return;}
+        used.add(k);const c=cd[k];
+        const pk=Number(c.packHours)||0,mv=Number(c.moveHours)||0;
+        const isPack=/pack|prep/i.test(String(d.dayLabel||''))||(!mv&&pk);
+        const h=isPack?(pk||mv):(mv||pk);
+        const men=isPack&&pk?Number(c.packers)||null:Number(c.movers)||Number(c.packers)||null;
+        const act=(men?men+' × ':'')+r2(h)+' h'+(pk&&mv?' <span style="color:var(--text3);font-size:11px">('+(isPack?'+ '+r2(mv)+' h moving':'+ '+r2(pk)+' h packing')+')</span>':'');
+        out+=row(lbl,est,act,d.flatRate?'':badge(h,Number(d.hrsMin),Number(d.hrsMax)));
+      });
+      parts.push('<div style="font-size:11px;font-weight:600;color:var(--text2);margin-top:4px">Your quote, day by day</div>'+out);
+    }
+    // 2) AI estimates linked to this job
+    const ests=(typeof _aiEstList==='function'?_aiEstList():[]).filter(e=>{
+      if(!e)return false;if(e.completedJobId===j.id)return true;
+      try{const a=_aiEstActual(e);return !!(a&&a.cjId===j.id);}catch(_){return false;}
+    });
+    ests.forEach(e=>{
+      let a=null,ap=null;try{a=_aiEstActual(e);}catch(_){}try{ap=e.pack?_aiEstActualPack(e):null;}catch(_){}
+      let out='';
+      if(a){
+        const conv=(a.men&&e.men&&Number(a.men)!==Number(e.men)&&typeof _aiCrewRatio==='function')?_aiCrewRatio(a.men)/_aiCrewRatio(e.men):null;
+        const lo=conv?Math.round(e.low*conv*10)/10:Number(e.low),hi=conv?Math.round(e.high*conv*10)/10:Number(e.high);
+        out+=row(e.split?'Move day':'Hours',(e.men?e.men+' men × ':'')+rng(e.low,e.high)+' h'+(conv?' <span style="color:var(--text3);font-size:11px">(≈'+rng(lo,hi)+' h with '+a.men+')</span>':''),
+          (a.men?a.men+' × ':'')+r2(a.h)+' h',badge(Number(a.h),lo,hi));
+      }
+      if(e.pack&&ap){
+        const per=Number(ap.perDayAvg)||0;
+        out+=row('Pack day'+(ap.days>1?'s (avg)':''),(e.pack.packers?e.pack.packers+' × ':'')+rng(e.pack.dayLo,e.pack.dayHi)+' h',(ap.men?ap.men+' × ':'')+r2(per)+' h',badge(per,Number(e.pack.dayLo),Number(e.pack.dayHi)));
+      }
+      const pmA=Number(j.feePackMaterials)||0,pmE=Number(e.packMaterials)||0;
+      const _m=n=>'$'+(n%1?n.toFixed(2):n);
+      if(pmA>0&&pmE>0)out+=row('Packing materials',_m(pmE),_m(pmA),pmA>pmE*1.1?'<span class="badge pill-amber" style="font-size:10px">+$'+Math.round(pmA-pmE)+'</span>':(pmA<pmE*0.9?'<span class="badge pill-blue" style="font-size:10px">−$'+Math.round(pmE-pmA)+'</span>':'<span class="badge pill-green" style="font-size:10px">✓</span>'));
+      if(!out)out='<div style="font-size:12px;color:var(--text3);padding:4px 0">No hours to compare yet.</div>';
+      parts.push('<div style="font-size:11px;font-weight:600;color:var(--text2);margin-top:8px">🤖 AI estimate · saved '+esc(fmtDate(String(e.savedAt||'').slice(0,10)))
+        +(e.heldOut?' · made without this job':'')+(e.excluded?' · <span style="color:var(--amber)">left out of AI accuracy (job changed)</span>':'')+'</div>'+out);
+    });
+    if(!parts.length)return '';
+    return '<div style="margin-top:16px;border-top:1px solid var(--border);padding-top:14px">'
+      +'<div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">🎯 How the estimates did</div>'
+      +parts.join('')
+      +'<div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.5">Worked out automatically from what’s on this job. The same numbers feed Analytics, 🎯 AI accuracy and the Packing Materials Calculator.</div></div>';
+  }catch(err){console.warn('Estimates vs actual failed:',err);return '';}
+}
+
 function viewCompletedJob(id){const j=db.completedJobs.find(x=>x.id===id);if(!j)return;const owed=Math.max(0,(Number(j.total)||0)-(Number(j.paid)||0));document.getElementById('view-modal-title').textContent=j.name+' — Completed';
 document.getElementById('view-modal-status').innerHTML=owed>0?'<span class="badge pill-amber">Owes '+fmtMoney(owed)+'</span>':'<span class="badge pill-green">Paid in full ✓</span>';
 const hasExtras=j.feeMaterials||j.feeFuel||j.feeParkingPermit||j.feeCOI||j.feeInsurance||j.feeDump||j.feeDamage||j.feeYelp;
@@ -14206,7 +14284,8 @@ let quote=null;
 // Explicit pin: if the user chose which quote this job is measured against, honor it above all else.
 if(j.accuracyQuoteId){quote=db.quotes.find(q=>q.id===j.accuracyQuoteId)||null;}
 if(!quote&&lead){
-  const _lq=db.quotes.filter(q=>q.leadId===lead.id);
+  // An option the customer did not choose (two options in one email) is never this job's quote.
+  const _lq=db.quotes.filter(q=>q.leadId===lead.id&&!_qOptNotChosen(q));
   quote=[..._lq].sort((a,b)=>(b.savedAt||b._localEditedAt||b.sentAt||b.createdAt||'').localeCompare(a.savedAt||a._localEditedAt||a.sentAt||a.createdAt||''))[0]||null;
 }
 // Also try matching by bookedJobId (in case the quote rec stored that)
@@ -14533,6 +14612,7 @@ document.getElementById('view-modal-body').innerHTML=`
   ${j.notes?`<div style="margin-top:12px;padding:10px 12px;background:var(--surface2);border-radius:var(--radius)"><div style="font-size:10.5px;color:var(--text3);margin-bottom:4px">Notes</div><div class="note-display" style="font-size:12.5px">${j.notes}</div></div>`:''}
   ${aiBlock}
   ${quoteBlock}
+  ${_cjEstimatesHTML(j,quote)}
 `;
 // Rough-quote backfill block — sits in the modal footer above the action buttons.
 // Read directly from the completed job. If a lead has rough quote data we surface that instead.
