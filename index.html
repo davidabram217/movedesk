@@ -3509,7 +3509,23 @@ async function loadDB(){
         })();
     db.completedJobs=(completedJobs===null)
       ? (_LD.completedJobs||[]).filter(j=>!_completedTombs[j.id])
-      : completedJobs.filter(r=>!_completedTombs[r.id]).map(r=>({...r.data,id:r.id}));
+      : (function(){
+          // Keep this computer's copy of a completed job when it was changed more recently than the
+          // cloud's (2026-12-03) — same protection bookings and payroll already have. Completed jobs
+          // were taken from the cloud only, so a change made just before the page was reloaded (an
+          // invoice send being recorded, a payment, an edit) and not yet uploaded was wiped on the next
+          // load — which is how two invoices sent to Amanda Kuzak came back as "not sent".
+          // Only for jobs the cloud still has; it never brings back one removed elsewhere.
+          const _loc={};(_LD.completedJobs||[]).forEach(j=>{if(j&&j.id)_loc[j.id]=j;});
+          let _kept=0;
+          const out=completedJobs.filter(r=>!_completedTombs[r.id]).map(r=>{
+            const c={...r.data,id:r.id};const l=_loc[r.id];
+            if(l&&l._localEditedAt&&(!c._localEditedAt||l._localEditedAt>c._localEditedAt)){_kept++;return l;}
+            return c;
+          });
+          if(_kept){console.log('Kept '+_kept+' completed job(s) changed on this computer after the cloud copy — re-uploading');setTimeout(()=>{try{saveDB();}catch(_){}},1500);}
+          return out;
+        })();
     _noteCloudQuoteStatuses(quotes);
     db.quotes=_cloudOrLocal(quotes,_LD.quotes);
     db.employees=_cloudOrLocal(employees,_LD.employees);
