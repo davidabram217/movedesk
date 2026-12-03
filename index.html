@@ -7926,7 +7926,9 @@ const _hasBookedJob=!!_bookedJob;
 const _hasDraftBooking=!!_draftBookedJob;
 const _calUrl=_bookedJob?buildJobCalUrl(_bookedJob):'';
 const _calBtn=_bookedJob?`<button class="btn btn-secondary" onclick="markJobCalAdded('${_bookedJob.id}');openJobCalendar('${_bookedJob.id}')">📅 Add to calendar</button>`:'';
-const _resendBtn=_bookedJob?`<button class="btn btn-secondary" onclick="resendConfirmForJob('${_bookedJob.id}','${l.id}')">✉ Resend confirmation</button>`:'';
+// Only once the confirmation has actually gone out (2026-12-03, Section 3 unlock). Before that the green
+// "✉ Send confirmation →" button is the one way to send it — showing "Resend" too was two buttons for one email.
+const _resendBtn=(_bookedJob&&(_bookedJob.confirmEmailSent||l.emailConfirmationSent))?`<button class="btn btn-secondary" onclick="resendConfirmForJob('${_bookedJob.id}','${l.id}')">✉ Resend confirmation</button>`:'';
 const footerBtnRight=l.status==='Did not book'?`<button class="btn btn-primary" onclick="closeModal('view');reactivateLead('${l.id}')">↩ Reactivate lead</button>`:_completedJob?`<button class="btn btn-primary" onclick="closeModal('view');setTimeout(()=>viewCompletedJob('${_completedJob.id}'),200)">▣ View completed job</button>`:_hasBookedJob?(_bookedJob.confirmEmailSent||l.emailConfirmationSent
   // Already booked and confirmed (2026-12-01): go to the booked job instead of offering to send the confirmation again.
   ?`<button class="btn btn-primary" onclick="closeModal('view');setTimeout(()=>viewBookedJob('${_bookedJob.id}'),200)">📋 View booked job →</button>`
