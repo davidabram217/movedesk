@@ -12676,6 +12676,7 @@ function _cjmdModalOpen(){const m=document.getElementById('modal-complete-job-mu
 function _cjmdReadDayCards(){
   const c=document.getElementById('cjmd-days-container');if(!c)return [];
   return [...c.children].map(card=>({
+    date:card.querySelector('.cjmd-day-date')?.value||'',
     type:card.querySelector('.cjmd-day-type')?.value||'Moving',
     moveSegments:_cjmdReadSegments(card,'cjmd'),
     movers:Number(card.querySelector('.cjmd-day-movers')?.value)||0,
@@ -12725,7 +12726,7 @@ function _cjmdRestoreDraft(j){
   if(Array.isArray(d.days)&&d.days.length){
     const qd=(j.quoteDays&&j.quoteDays.length)?j.quoteDays:[];
     const c=document.getElementById('cjmd-days-container');
-    if(c)c.innerHTML=d.days.map((p,i)=>_buildCjmdDayCard(i,{...p,date:(qd[i]&&qd[i].date)||(i===0?j.date:'')||''})).join('');
+    if(c)c.innerHTML=d.days.map((p,i)=>_buildCjmdDayCard(i,{...p,date:p.date||(qd[i]&&qd[i].date)||(i===0?j.date:'')||''})).join('');
   }
   return true;
 }
@@ -12871,7 +12872,7 @@ function _buildCjmdDayCard(dayIndex, prefill){
   const packSelectHtml=['<option value="0"'+(packers===0?' selected':'')+'>0</option>'].concat([1,2,3,4,5,6,7,8,9,10,11,12].map(n=>`<option value="${n}"${n===packers?' selected':''}>${n}</option>`)).join('');
   return `<div style="padding:14px 16px;background:var(--surface2);border-radius:var(--radius);border:1px solid var(--border2);margin-bottom:12px" data-day-index="${i}">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px">
-      <div style="font-size:13px;font-weight:600">Day ${i+1}${dayDate?` <span style="font-weight:400;color:var(--text3);font-size:11.5px">— ${fmtDate(dayDate)}</span>`:''}</div>
+      <div style="font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px">Day ${i+1} <input type="date" class="cjmd-day-date" data-day-index="${i}" value="${/^\d{4}-\d{2}-\d{2}$/.test(dayDate)?dayDate:''}" title="This day's date" style="width:auto;font-size:12px;padding:4px 6px;font-weight:400"></div>
       <div style="display:flex;align-items:center;gap:8px"><div style="flex:0 0 200px"><select class="cjmd-day-type" data-day-index="${i}">${typeSelectHtml}</select></div><button type="button" class="cjmd-day-remove" data-day-index="${i}" onclick="cjmdRemoveDay(${i})" title="Remove this day" style="background:transparent;border:none;color:var(--text3);cursor:pointer;font-size:18px;line-height:1;padding:4px 8px">×</button></div>
     </div>
     ${_cjmdMoveSegsBlock('cjmd',i,(Array.isArray(p.moveSegments)&&p.moveSegments.length)?p.moveSegments:[{movers:movers,hours:moveHrs,rate:moveRate}],'calcMultiDayTotal()')}
@@ -12913,6 +12914,7 @@ function cjmdRemoveDay(idx){
   cards.forEach((card,i)=>{
     if(i===idx)return;
     preserved.push({
+      date:card.querySelector('.cjmd-day-date')?.value||'',
       type:card.querySelector('.cjmd-day-type')?.value||'Moving',
       moveSegments:_cjmdReadSegments(card,'cjmd'),
       movers:Number(card.querySelector('.cjmd-day-movers')?.value)||0,
@@ -13086,7 +13088,8 @@ function confirmCompleteMultiDay(paymentState){
     const materials=Number(card.querySelector('.cjmd-day-materials')?.value)||0;const packMaterials=Number(card.querySelector('.cjmd-day-packmaterials')?.value)||0;
     const parking=Number(card.querySelector('.cjmd-day-parking')?.value)||0;
     const qDay=(j.quoteDays&&j.quoteDays[idx])||{};
-    const dayDate=qDay.date||j.date||'';
+    // Each day's own date, as set on its card (2026-12-03); falls back to the booking as before.
+    const dayDate=card.querySelector('.cjmd-day-date')?.value||qDay.date||j.date||'';
     days.push({date:dayDate,type:type,movers:movers,moveHours:moveHours,moveRate:moveRate,moveSegments:moveSegments,movePay:_movePayTotal,packers:packers,packHours:packHours,packRate:packRate,fuel:fuel,materials:materials,packMaterials:packMaterials,parking:parking});
     // For averages: only include in average if the day had non-zero hours
     if(moveHours>0){aggMoveHours+=moveHours;aggMovers+=movers;aggMoveRate+=moveRate;nMoveDays++;}
@@ -13352,7 +13355,7 @@ function _buildEcjmdDayCard(dayIndex, prefill){
   const packSelectHtml=['<option value="0"'+(packers===0?' selected':'')+'>0</option>'].concat([1,2,3,4,5,6,7,8,9,10,11,12].map(n=>`<option value="${n}"${n===packers?' selected':''}>${n}</option>`)).join('');
   return `<div style="padding:14px 16px;background:var(--surface2);border-radius:var(--radius);border:1px solid var(--border2);margin-bottom:12px" data-day-index="${i}">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px">
-      <div style="font-size:13px;font-weight:600">Day ${i+1}${dayDate?` <span style="font-weight:400;color:var(--text3);font-size:11.5px">— ${fmtDate(dayDate)}</span>`:''}</div>
+      <div style="font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px">Day ${i+1} <input type="date" class="ecjmd-day-date" data-day-index="${i}" value="${/^\d{4}-\d{2}-\d{2}$/.test(dayDate)?dayDate:''}" title="This day's date" style="width:auto;font-size:12px;padding:4px 6px;font-weight:400"></div>
       <div style="display:flex;align-items:center;gap:8px"><div style="flex:0 0 200px"><select class="ecjmd-day-type" data-day-index="${i}">${typeSelectHtml}</select></div><button type="button" class="ecjmd-day-remove" data-day-index="${i}" onclick="ecjmdRemoveDay(${i})" title="Remove this day" style="background:transparent;border:none;color:var(--text3);cursor:pointer;font-size:18px;line-height:1;padding:4px 8px">×</button></div>
     </div>
     ${_cjmdMoveSegsBlock('ecjmd',i,(Array.isArray(p.moveSegments)&&p.moveSegments.length)?p.moveSegments:[{movers:movers,hours:moveHrs,rate:moveRate}],'calcEditMultiDayTotal()')}
@@ -13390,6 +13393,7 @@ function ecjmdRemoveDay(idx){
   cards.forEach((card,i)=>{
     if(i===idx)return;
     preserved.push({
+      date:card.querySelector('.ecjmd-day-date')?.value||'',
       type:card.querySelector('.ecjmd-day-type')?.value||'Moving',
       moveSegments:_cjmdReadSegments(card,'ecjmd'),
       movers:Number(card.querySelector('.ecjmd-day-movers')?.value)||0,
@@ -13412,12 +13416,18 @@ function ecjmdRemoveDay(idx){
 function renderEditMultiDayCompleteRows(j){
   const container=document.getElementById('ecjmd-days-container');
   if(!container)return;
+  const _pmDays=(j.days||[]).reduce((a,d)=>a+(Number(d&&d.packMaterials)||0),0);
+  const _pmJob=_pmDays>0?0:(Number(j.feePackMaterials)||0);
+  let _pmDay=(j.days||[]).findIndex(d=>d&&Number(d.packHours)>0);if(_pmDay<0)_pmDay=0;
   container.innerHTML=(j.days||[]).map((d,i)=>{
     return _buildEcjmdDayCard(i,{
       date:d.date||'',type:d.type||'Moving',moveSegments:d.moveSegments,
       movers:Number(d.movers)||2,moveHours:Number(d.moveHours)||0,moveRate:Number(d.moveRate)||0,
       packers:Number(d.packers)||0,packHours:Number(d.packHours)||0,packRate:Number(d.packRate)||0,
-      fuel:Number(d.fuel)||0,materials:Number(d.materials)||0,parking:Number(d.parking)||0
+      fuel:Number(d.fuel)||0,materials:Number(d.materials)||0,parking:Number(d.parking)||0,
+      // Packing materials were not carried into the edit form, so saving an edit set them to $0
+      // (2026-12-03). Older jobs hold them only at job level — put that on the first pack day.
+      packMaterials:Number(d.packMaterials)||((i===_pmDay)?_pmJob:0)
     });
   }).join('');
 }
@@ -13496,7 +13506,8 @@ function saveEditedCompletedJobMultiDay(){
     const materials=Number(card.querySelector('.ecjmd-day-materials')?.value)||0;
     const packMaterials=Number(card.querySelector('.ecjmd-day-packmaterials')?.value)||0;
     const parking=Number(card.querySelector('.ecjmd-day-parking')?.value)||0;
-    const dayDate=existing.date||j.date||'';
+    // Each day's own date, editable on its card (2026-12-03) — two days could end up on the same date.
+    const dayDate=card.querySelector('.ecjmd-day-date')?.value||existing.date||j.date||'';
     days.push({date:dayDate,type:type,movers:movers,moveHours:moveHours,moveRate:moveRate,moveSegments:moveSegments,movePay:_movePayTotal,packers:packers,packHours:packHours,packRate:packRate,fuel:fuel,materials:materials,packMaterials:packMaterials,parking:parking});
     if(moveHours>0){aggMoveHours+=moveHours;aggMovers+=movers;aggMoveRate+=moveRate;nMoveDays++;}
     if(packHours>0){aggPackHours+=packHours;aggPackers+=packers;aggPackRate+=packRate;nPackDays++;}
