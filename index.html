@@ -7725,6 +7725,8 @@ function renderArchivedLeads(){
   let leads=archived;
   if(archivedFilter.text)leads=leads.filter(l=>(l.name||'').toLowerCase().includes(archivedFilter.text.toLowerCase())||(l.phone||'').includes(archivedFilter.text)||_notesHit(l,archivedFilter.text));
   if(archivedFilter.source)leads=leads.filter(l=>l.source===archivedFilter.source);
+  // A–Z by name (2026-12-03) so a customer is easy to find.
+  leads=[...leads].sort((a,b)=>String(a.name||'').trim().toLowerCase().localeCompare(String(b.name||'').trim().toLowerCase()));
   document.getElementById('archived-tbody').innerHTML=leads.length?leads.map(l=>`
     <tr>
       <td class="td-name" style="cursor:pointer" onclick="viewLead('${l.id}')">${l.name}</td>
@@ -17887,13 +17889,23 @@ function globalSearch(val){
         <div style="font-size:11.5px;color:var(--text2)">${sub.join(' · ')}</div>
         ${c.noteSnip?`<div style="font-size:11px;color:var(--amber);margin-top:3px">🔒 Notes: ${escHtml(c.noteSnip)}</div>`:''}
       </div>
-      <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">${badges.join('')}</div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;align-items:center">${badges.join('')}${(c.latestLead&&c.latestLead.status==='Did not book'&&!c.isBooked)?`<button class="btn btn-secondary btn-sm" style="font-size:11px;padding:2px 8px;color:var(--accent);border-color:var(--accent)" title="Bring this lead back from Did not book" onclick="event.stopPropagation();_reactivateAndOpen('${c.latestLead.id}')">↩ Reactivate</button>`:''}</div>
     </div>`;
   }).join('');
   results.style.display='block';
 }
 
 
+// Reactivate a Did-not-book lead from search or a customer's history, then open it (2026-12-03) —
+// previously only possible from inside the Did not book list.
+function _reactivateAndOpen(leadId){
+  const l=(db.leads||[]).find(x=>x.id===leadId);if(!l)return;
+  if(!confirm('Reactivate '+(l.name||'this lead')+'? They come back out of Did not book at the stage they last reached, and a declined quote goes back to sent.'))return;
+  try{closeGlobalSearch();}catch(_){}
+  try{closeModal('customer-view');}catch(_){}
+  reactivateLead(leadId);
+  setTimeout(()=>{try{showPage('leads');}catch(_){}setTimeout(()=>viewLead(leadId),150);},150);
+}
 function closeGlobalSearch(){
   document.getElementById('global-search-results').style.display='none';
   document.getElementById('global-search-clear').style.display='none';
@@ -20311,7 +20323,8 @@ function _qbRenderOptionsBar(){
   if(!g){
     el.innerHTML='<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--text3)">'
       +'<span>Customer wants a choice (e.g. with and without packing)?</span>'
-      +'<button type="button" class="btn btn-secondary btn-sm" style="font-size:11px;padding:3px 9px" onclick="_qbAddOption()">➕ Add another option</button></div>';
+      +'<button type="button" class="btn btn-secondary btn-sm" style="font-size:11px;padding:3px 9px" onclick="_qbAddOption()">➕ Add another option</button>'
+      +_qbEarlierBtns(null)+'</div>';
     return;
   }
   const mem=_qOptMembers(g);
@@ -20326,10 +20339,49 @@ function _qbRenderOptionsBar(){
   el.innerHTML='<div style="padding:10px 12px;background:var(--accent-light);border:1px solid #a8d5b5;border-radius:var(--radius);font-size:12.5px">'
     +'<div style="font-weight:600;color:var(--accent);margin-bottom:6px">📬 '+mem.length+' options — sent together in one email</div>'
     +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">'+chips
-    +(mem.length<3?' <button type="button" class="btn btn-secondary btn-sm" style="font-size:11px;padding:3px 9px" onclick="_qbAddOption()">➕ Add another option</button>':'')+'</div>'
+    +(mem.length<3?' <button type="button" class="btn btn-secondary btn-sm" style="font-size:11px;padding:3px 9px" onclick="_qbAddOption()">➕ Add another option</button>'+_qbEarlierBtns(g):'')+'</div>'
     +'<div style="display:flex;align-items:center;gap:8px"><label style="font-size:11.5px;color:var(--text2);white-space:nowrap;margin:0">Name for Option '+_qOptLetter(g,currentQuoteId)+'</label>'
     +'<input type="text" id="qb-opt-label" style="flex:1;font-size:12.5px" placeholder="e.g. Move only / With packing" value="'+escHtml(String((g.labels||{})[currentQuoteId]||''))+'" oninput="_qbSetOptLabel(this.value)"></div>'
     +'<div style="font-size:11px;color:var(--text3);margin-top:6px">The customer sees each name next to its link in the email. When they accept one, the others show as “Not chosen”.</div></div>';
+}
+// Earlier quotes for this lead that can be brought into this email as an option (2026-12-03, Section 1
+// unlock): a customer who turned a quote down calls back and wants it again PLUS a different one.
+// The earlier quote is COPIED (new id, new link, new 3-month expiry) — the sent quote itself is never touched.
+function _qbEarlierQuotes(g){
+  const cur=currentQuoteId?(db.quotes||[]).find(q=>q.id===currentQuoteId):null;
+  const lid=currentQuoteLeadId||(cur&&cur.leadId);if(!lid)return [];
+  const mem=g?_qOptMembers(g):[];
+  const already=new Set(mem.map(m=>m.clonedFromQuoteId).filter(Boolean));
+  return (db.quotes||[]).filter(q=>q&&q.leadId===lid&&['sent','accepted','declined'].includes(q.status)&&!already.has(q.id)&&!(cur&&cur.clonedFromQuoteId===q.id)&&!mem.some(m=>m.id===q.id))
+    .sort((a,b)=>String(b.sentAt||b.createdAt||'').localeCompare(String(a.sentAt||a.createdAt||''))).slice(0,3);
+}
+function _qbEarlierBtns(g){
+  return _qbEarlierQuotes(g).map(q=>' <button type="button" class="btn btn-secondary btn-sm" style="font-size:11px;padding:3px 9px" title="Copy this earlier quote into this email as another option — the original is not changed" onclick="_qbAddEarlierOption(\''+q.id+'\')">➕ Add earlier quote ('
+    +escHtml(q.sentAt?fmtDate(q.sentAt):(q.createdAt?fmtDate(q.createdAt):''))+' · '+fmtMoney(q.totalMin)+(q.totalMax&&q.totalMax!==q.totalMin?'–'+fmtMoney(q.totalMax):'')+')</button>').join('');
+}
+function _qbAddEarlierOption(srcId){
+  const src=(db.quotes||[]).find(q=>q.id===srcId);if(!src)return;
+  if(!currentQuoteLeadId){showToast('Options need a lead — open the quote from the lead.');return;}
+  const _ex=currentQuoteId?(db.quotes||[]).find(q=>q.id===currentQuoteId):null;
+  if(_ex&&(_ex.status==='sent'||_ex.status==='accepted')){showToast('This quote is already sent — options are added before sending.');return;}
+  const q=saveQuote('draft');
+  if(!q||q.status!=='draft'){showToast('Could not save this quote — option not added.');return;}
+  const l=_qOptLead(q);if(!l){showToast('Lead not found — option not added.');return;}
+  if(!Array.isArray(l.quoteOptionGroups))l.quoteOptionGroups=[];
+  let g=l.quoteOptionGroups.find(x=>(x.quoteIds||[]).includes(q.id));
+  if(!g){g={id:uid(),quoteIds:[q.id],labels:{},createdAt:new Date().toISOString()};l.quoteOptionGroups.push(g);}
+  g.quoteIds=(g.quoteIds||[]).filter(id=>(db.quotes||[]).some(x=>x.id===id));
+  if(g.quoteIds.length>=3){showToast('Up to 3 options per email.');return;}
+  const now=new Date().toISOString();
+  const c=JSON.parse(JSON.stringify(src));
+  c.id=uid();c.publicId='q'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+  c.status='draft';c.sentAt='';delete c.acceptedAt;delete c.declinedAt;delete c.viewedAt;delete c._cloudUnconfirmed;delete c._emailDraft;delete c.bookedJobId;
+  const _exp=new Date();_exp.setMonth(_exp.getMonth()+3);c.expiresAt=_exp.toISOString().split('T')[0];
+  c.createdAt=now.split('T')[0];c.savedAt=now;c._localEditedAt=now;c.clonedFromQuoteId=src.id;c.leadId=q.leadId;
+  db.quotes.push(c);g.quoteIds.push(c.id);l._localEditedAt=now;
+  saveDB();
+  currentQuoteId=c.id;loadQuoteIntoBuilder(c);_qbRenderOptionsBar();
+  showToast('✓ Earlier quote added as Option '+_qOptLetter(g,c.id)+' — check the move date, then give it a name.');
 }
 function _qbSetOptLabel(v){
   const cur=currentQuoteId?(db.quotes||[]).find(q=>q.id===currentQuoteId):null;const g=cur?_qOptGroupOf(cur):null;if(!g)return;
@@ -20945,7 +20997,7 @@ function viewCustomer(custId){
   const _owedOf=j=>Math.max(0,(Number(j.total)||0)-(Number(j.paid)||0));
   const allHistory=[
     ...hist.jobs.map(j=>({date:j.date,type:'completed',label:'Completed job',sub:(j.from||'—')+' → '+(j.to||'—'),amount:fmtMoney(Number(j.total)||0),owed:_owedOf(j),paidAmt:Number(j.paid)||0,id:j.id})),
-    ...hist.leads.filter(l=>l.status!=='Completed').map(l=>({date:l.date,type:'lead',label:(l.status||'Lead')+(_leadFeeTotal(l)?' · cancellation fee':''),sub:(l.from||'—')+' → '+(l.to||'—'),amount:_leadFeeTotal(l)?fmtMoney(_leadFeeTotal(l)):'',owed:0,paidAmt:_leadFeeTotal(l),id:l.id}))
+    ...hist.leads.filter(l=>l.status!=='Completed').map(l=>({date:l.date,type:'lead',label:(l.status||'Lead')+(_leadFeeTotal(l)?' · cancellation fee':''),sub:(l.from||'—')+' → '+(l.to||'—'),amount:_leadFeeTotal(l)?fmtMoney(_leadFeeTotal(l)):'',owed:0,paidAmt:_leadFeeTotal(l),id:l.id,dnb:l.status==='Did not book'}))
   ].sort((a,b)=>(b.date||'').localeCompare(a.date||''));
 
   document.getElementById('cv-history').innerHTML=allHistory.length?allHistory.map(h=>`
@@ -20956,6 +21008,7 @@ function viewCustomer(custId){
       </div>
       <div style="display:flex;align-items:center;gap:10px">
         ${h.amount?`<div style="text-align:right"><div style="font-weight:600;font-family:'DM Mono',monospace;color:${h.owed>0?'var(--text)':'var(--accent)'}">${h.amount}</div>${h.owed>0?`<div class="owe-badge" style="font-size:11px;margin-top:2px;white-space:nowrap">${fmtMoney(h.paidAmt)} paid</div>`:''}</div>`:''}
+        ${h.dnb?`<button class="btn btn-secondary btn-sm" style="font-size:11px;padding:2px 8px;color:var(--accent);border-color:var(--accent)" onclick="event.stopPropagation();_reactivateAndOpen('${h.id}')">↩ Reactivate</button>`:''}
         <span style="color:var(--text3);font-size:11px">View →</span>
       </div>
     </div>`).join(''):`<div style="font-size:13px;color:var(--text3);padding:8px 0">No history yet</div>`;
