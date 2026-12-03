@@ -21346,6 +21346,40 @@ function buildReceiptInvoiceHTML(j){
     const _feeLabour=Number(j.feeLabour)||0;
     const _anyRate=j.days.some(function(d){return Number(d.rate)>0;})||Number(j.hourlyRateCharged)>0;
     const _impliedRate=(!_anyRate&&_totalHrs>0&&_feeLabour>0)?(_feeLabour/_totalHrs):0;
+    // Each day's OWN crews and rates (2026-12-03). The completion forms save them as moveSegments /
+    // moveRate and packers / packRate — the invoice only looked for `d.rate`, never found one, and fell
+    // back to one blended rate for the whole job (e.g. "@ $291.1475…/hr" on both days when the days
+    // were really 4 movers @ $320 and 3 movers @ $240). The old fallback below is kept for days that
+    // genuinely carry no rate.
+    const _fmtRate=function(r){r=Number(r)||0;return Math.abs(r-Math.round(r))<0.005?String(Math.round(r)):r.toFixed(2);};
+    const _ownLines=j.days.map(function(d){
+      const mh=Number(d.moveHours)||0, ph=Number(d.packHours)||0;
+      let segs=(Array.isArray(d.moveSegments)?d.moveSegments:[]).filter(function(g){return g&&Number(g.hours)>0;});
+      if(!segs.length&&mh)segs=[{movers:Number(d.movers)||0,hours:mh,rate:Number(d.moveRate)||0}];
+      if(segs.some(function(g){return !(Number(g.rate)>0);}))return null;
+      if(ph&&!(Number(d.packRate)>0))return null;
+      if(!segs.length&&!ph)return null;
+      const parts=segs.map(function(g){return (Number(g.movers)?g.movers+' movers \u00d7 ':'')+g.hours+' hrs @ $'+_fmtRate(g.rate)+'/hr';});
+      if(ph)parts.push((Number(d.packers)?d.packers+' packers \u00d7 ':'')+ph+' hrs @ $'+_fmtRate(d.packRate)+'/hr');
+      const amt=segs.reduce(function(a,g){return a+Number(g.hours)*Number(g.rate);},0)+ph*(Number(d.packRate)||0);
+      return {detail:parts.join('<br>'),amount:Math.round(amt*100)/100};
+    });
+    const _useOwn=!j.days.some(function(d){return Number(d.labour)>0;})&&_ownLines.every(function(x,k){
+      const d=j.days[k];return x||!((Number(d.moveHours)||0)+(Number(d.packHours)||0));});
+    if(_useOwn){
+      let _sumOwn=0;
+      j.days.forEach(function(d,i){
+        const x=_ownLines[i];if(!x)return;
+        _sumOwn+=x.amount;
+        const label='Day '+(i+1)+(d.date?' \u2014 '+fmtDate(d.date):'')+(d.dayLabel?' \u00b7 '+d.dayLabel:'');
+        const detail=x.detail,amount=x.amount;
+      rows+=`<tr><td style="padding:10px 8px;border-bottom:1px solid #eee;font-size:13.5px">${label}<br><span style="font-size:11.5px;color:#888">${detail}</span></td><td style="padding:10px 8px;border-bottom:1px solid #eee;font-size:13.5px;text-align:right;font-weight:500">${amount?fmtMoney(amount):''}</td></tr>`;
+      });
+      // If the recorded labour differs from the day lines (a discount or cap applied at completion),
+      // show the difference so the lines still add up to the total charged.
+      const _adj=Math.round((_feeLabour-_sumOwn)*100)/100;
+      if(_feeLabour>0&&Math.abs(_adj)>=1)addRow(_adj<0?'Labour adjustment':'Additional labour',_adj);
+    } else
     j.days.forEach(function(d,i){
       const mh=Number(d.moveHours)||0, ph=Number(d.packHours)||0;
       const men=Number(d.movers)||0,   pk=Number(d.packers)||0;
@@ -21357,7 +21391,8 @@ function buildReceiptInvoiceHTML(j){
       const parts=[];
       if(mh)parts.push(men?(men+' movers \u00d7 '+mh+' hrs'):(mh+' hrs'));
       if(ph)parts.push((pk||men)?((pk||men)+' packers \u00d7 '+ph+' hrs'):(ph+' hrs'));
-      const detail=parts.join('<br>')+(rate?'<br>@ $'+rate+'/hr':'');
+      // A rate worked out by averaging the whole job is not a real rate — don't print it.
+      const detail=parts.join('<br>')+(rate&&!(_impliedRate&&rate===_impliedRate)?'<br>@ $'+_fmtRate(rate)+'/hr':'');
       let amount=Number(d.labour)||((mh+ph)*rate)||0;
       // Rounding a derived rate can leave the day lines a cent or two off the labour total;
       // put any remainder on the LAST day so the column reconciles exactly.
@@ -21428,8 +21463,10 @@ function buildReceiptInvoiceHTML(j){
   if(j.from) _details.push(_cell('Pick-up',escHtml(j.from)));
   if(j.to) _details.push(_cell('Drop-off',escHtml(j.to)));
   if(j.hours) _details.push(_cell('Time on job',j.hours+' hours'));
-  if(j.hourlyRateCharged) _details.push(_cell('Rate charged','$'+j.hourlyRateCharged+'/hr'));
-  if(j.ratePerHour) _details.push(_cell('Effective rate','$'+j.ratePerHour+'/hr'));
+  // Multi-day: each day line already shows its own rates, so a single job-wide rate would contradict them.
+  const _mdDays=j.multiDay&&Array.isArray(j.days)&&j.days.length;
+  if(j.hourlyRateCharged&&!_mdDays) _details.push(_cell('Rate charged','$'+j.hourlyRateCharged+'/hr'));
+  if(j.ratePerHour&&!_mdDays) _details.push(_cell('Effective rate','$'+j.ratePerHour+'/hr'));
   if(j.crew) _details.push(_cell('Crew leader',escHtml(j.crew)));
   if(j.movers) _details.push(_cell('Crew',escHtml(j.movers)));
   if(j.size) _details.push(_cell('Move size',escHtml(j.size)));
