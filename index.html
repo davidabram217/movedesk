@@ -3028,18 +3028,27 @@ input[type=number]{-moz-appearance:textfield}
         <label>Why did they not book?</label>
         <select id="dnb-reason">
           <option value="">Select reason…</option>
-          <option>Price — went with cheaper option</option>
-          <option>Went with another mover</option>
-          <option>Price too high — no alternative found</option>
-          <option>Dates did not work</option>
-          <option>Job too far away</option>
-          <option>Ghosted — no response</option>
-          <option>Move cancelled</option>
-          <option>Move postponed</option>
-          <option>Booked too far out / not available</option>
-          <option>We were booked</option>
-          <option>Changed their mind</option>
-          <option>Other</option>
+          <optgroup label="Price">
+            <option>Price — went with a cheaper mover</option>
+            <option>Price too high — didn't book anyone</option>
+          </optgroup>
+          <optgroup label="Competition">
+            <option>Went with another mover (not price)</option>
+          </optgroup>
+          <optgroup label="Our availability">
+            <option>We were booked — no availability on their date</option>
+          </optgroup>
+          <optgroup label="Their plans">
+            <option>Their dates changed / didn't work for them</option>
+            <option>Move cancelled</option>
+            <option>Move postponed</option>
+            <option>Decided to move themselves (DIY)</option>
+          </optgroup>
+          <optgroup label="Other">
+            <option>Job too far away / outside our area</option>
+            <option>Ghosted — no response</option>
+            <option>Other</option>
+          </optgroup>
         </select>
       </div>
       <div class="form-group">
@@ -7718,9 +7727,28 @@ function filterLeadsSource(v){leadFilter.source=v;renderLeadsTable();}
 function filterLeadsEst(v){leadFilter.est=v;renderLeadsTable();}
 function setLeadTab(tab,el){document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));el.classList.add('active');document.getElementById('leads-pipeline').style.display=tab==='pipeline'?'':'none';document.getElementById('leads-list').style.display=tab==='list'?'':'none';document.getElementById('leads-archived').style.display=tab==='archived'?'':'none';if(tab==='archived')renderArchivedLeads();}
 let archivedFilter={text:'',source:''};
+// Did-not-book reasons were renamed / merged (2026-12-04, owner's choice). Old reasons on past leads are
+// moved to the new names once, so analytics count them together. "Changed their mind" has no single new
+// match (it could be cancelled, DIY or another mover) — it is left as it is.
+const _DNB_REASON_MAP={
+  'Price — went with cheaper option':'Price — went with a cheaper mover',
+  'Price too high — no alternative found':"Price too high — didn't book anyone",
+  'Went with another mover':'Went with another mover (not price)',
+  'Booked too far out / not available':'We were booked — no availability on their date',
+  'We were booked':'We were booked — no availability on their date',
+  'Dates did not work':"Their dates changed / didn't work for them",
+  'Job too far away':'Job too far away / outside our area'
+};
+function _migrateDnbReasons(){
+  let n=0;const now=new Date().toISOString();
+  (db.leads||[]).forEach(l=>{const t=l&&_DNB_REASON_MAP[l.dnbReason];if(t){l.dnbReason=t;l._localEditedAt=now;n++;}});
+  if(n){saveDB();console.log('Did-not-book reasons: moved '+n+' lead(s) to the new reason names');}
+  return n;
+}
 function renderArchivedLeads(){
   const stageLabels={'after-call':'After call','after-summary':'After summary','after-summary-rq':'After summary + rough quote','after-estimate-scheduled':'After estimate','after-quote':'After quote','after-followup':'After follow-up','unknown':'Unknown'};
   try{_migrateCancellationLogsToLeads();}catch(_){}
+  try{_migrateDnbReasons();}catch(_){}
   const archived=db.leads.filter(l=>l.status==='Did not book');
   const countEl=document.getElementById('archived-count');if(countEl)countEl.textContent=archived.length;
   let leads=archived;
@@ -15802,6 +15830,7 @@ function renderZipChart(){
 }
 
 function renderAnalytics(){
+  try{_migrateDnbReasons();}catch(_){}
   // Refresh staff filter from current settings (db.settings.crew may have loaded since page init)
   staffFilter=_getStaffFilter();
   // Populate year selector
@@ -25355,6 +25384,71 @@ document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('.si
         +((v.rooms||[]).map(r=>'<div style="margin-top:3px"><strong>'+esc(r.room)+':</strong> '+(r.items||[]).map(esc).join(', ')+'</div>').join(''));
       body.appendChild(b);}}catch(e){}
 };})();
+
+// ── Phone: tap a phone number to call, tap an address to open Maps (2026-12-04) ─────────────────
+// On a phone, after a lead / booked job / completed job / customer opens, every phone number in it
+// becomes a call link and every address from that record becomes an Apple Maps link. Works on the text
+// already shown — nothing about the pages or the data changes, and the desktop is untouched.
+const _M_PHONE_RE=/(?<!\d)(\+?1[\s.\-]?)?\(?\d{3}\)?[\s.\-]?\d{3}[\s.\-]?\d{4}(?!\d)/g;
+function _mAddrsOf(rec){
+  const out=new Set();
+  const walk=(o,depth)=>{
+    if(!o||typeof o!=='object'||depth>5)return;
+    Object.keys(o).forEach(k=>{
+      const v=o[k];
+      if(typeof v==='string'){
+        if((/^(from|to)$/i.test(k)||/address$/i.test(k))&&v.trim().length>=6&&/\d/.test(v)&&/[a-z]/i.test(v))out.add(v.trim());
+      }else if(v&&typeof v==='object')walk(v,depth+1);
+    });
+  };
+  walk(rec,0);
+  return [...out].sort((a,b)=>b.length-a.length);
+}
+function _mLinkify(root,addrs){
+  if(!root||!_isPhone())return;
+  const skip=n=>{for(let e=n.parentElement;e&&e!==root.parentElement;e=e.parentElement){
+    const t=e.tagName;if(t==='A'||t==='BUTTON'||t==='TEXTAREA'||t==='INPUT'||t==='SELECT'||t==='OPTION'||t==='SCRIPT'||t==='STYLE'||e.isContentEditable)return true;}return false;};
+  const tw=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null);
+  const nodes=[];let n;while((n=tw.nextNode()))if(n.nodeValue&&n.nodeValue.trim()&&!skip(n))nodes.push(n);
+  const linkStyle='color:var(--accent);text-decoration:underline;text-underline-offset:2px';
+  nodes.forEach(node=>{
+    const text=node.nodeValue;
+    // Find address and phone matches in this text, longest addresses first, no overlaps.
+    const hits=[];
+    (addrs||[]).forEach(a=>{let i=text.indexOf(a);while(i>=0){if(!hits.some(h=>i<h.e&&i+a.length>h.s))hits.push({s:i,e:i+a.length,kind:'map',v:a});i=text.indexOf(a,i+a.length);}});
+    let m;_M_PHONE_RE.lastIndex=0;
+    while((m=_M_PHONE_RE.exec(text))){const s=m.index,e=s+m[0].length;
+      const digits=m[0].replace(/\D/g,'');if(digits.length<10)continue;
+      if(!hits.some(h=>s<h.e&&e>h.s))hits.push({s,e,kind:'tel',v:m[0]});}
+    if(!hits.length)return;
+    hits.sort((a,b)=>a.s-b.s);
+    const frag=document.createDocumentFragment();let pos=0;
+    hits.forEach(h=>{
+      if(h.s>pos)frag.appendChild(document.createTextNode(text.slice(pos,h.s)));
+      const a=document.createElement('a');a.textContent=text.slice(h.s,h.e);a.setAttribute('style',linkStyle);
+      if(h.kind==='tel'){a.href='tel:'+h.v.replace(/[^\d+]/g,'');}
+      else{a.href='https://maps.apple.com/?q='+encodeURIComponent(h.v);a.target='_blank';a.rel='noopener';}
+      a.addEventListener('click',ev=>ev.stopPropagation());
+      frag.appendChild(a);pos=h.e;
+    });
+    if(pos<text.length)frag.appendChild(document.createTextNode(text.slice(pos)));
+    node.parentNode.replaceChild(frag,node);
+  });
+}
+(function(){
+  const wrap=(name,find,rootIds)=>{const f=window[name];if(typeof f!=='function')return;
+    window[name]=function(id){const r=f.apply(this,arguments);
+      setTimeout(()=>{try{if(!_isPhone())return;const rec=find(id);const addrs=_mAddrsOf(rec);
+        rootIds.forEach(rid=>{const el=document.getElementById(rid);if(el)_mLinkify(el,addrs);});}catch(e){console.warn('phone links',e);}},60);
+      return r;};
+  };
+  const recLead=id=>{const l=(db.leads||[]).find(x=>x.id===id);if(!l)return null;
+    const qs=(db.quotes||[]).filter(q=>q.leadId===id).map(q=>({days:(q.days||[]).map(d=>({from:d.from,to:d.to,loads:d.loads,unloads:d.unloads}))}));return {l,qs};};
+  wrap('viewLead',recLead,['modal-view']);
+  wrap('viewBookedJob',id=>(db.bookedJobs||[]).find(x=>x.id===id),['modal-view']);
+  wrap('viewCompletedJob',id=>(db.completedJobs||[]).find(x=>x.id===id),['modal-view']);
+  wrap('viewCustomer',id=>{const c=(db.customers||[]).find(x=>x.id===id);let h={};try{h=getCustomerHistory(id);}catch(_){}return {c,leads:h.leads,jobs:h.jobs};},['modal-customer-view']);
+})();
 
 // ── "Quote on file" on the completion forms (2026-11-24) ─────────────────────────────────────
 // When closing out a job, show straight away whether a quote went out for it: every formal quote
