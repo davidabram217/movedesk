@@ -14381,7 +14381,11 @@ function _cjEstimatesHTML(j,quote){
     ests.forEach(e=>{
       let a=null,ap=null;try{a=_aiEstActual(e);}catch(_){}try{ap=e.pack?_aiEstActualPack(e):null;}catch(_){}
       let out='';
-      if(a){
+      if(a&&a.wholeJob){
+        const pl=Number(e.pack&&e.pack.dayLo)||0,ph=Number(e.pack&&e.pack.dayHi)||0;
+        out+=row('Whole job','pack day '+rng(pl,ph)+' h + move day '+rng(e.low,e.high)+' h',(a.men?a.men+' \u00d7 ':'')+r2(a.h)+' h in one day','<span class="badge pill-gray" style="font-size:10px">not scored</span>');
+        out+='<div style="font-size:11px;color:var(--text3);padding:2px 0 4px">Packed and moved the same day, but the AI planned a separate pack day \u2014 so it\u2019s left out of AI accuracy.</div>';
+      } else if(a){
         const conv=(a.men&&e.men&&Number(a.men)!==Number(e.men)&&typeof _aiCrewRatio==='function')?_aiCrewRatio(a.men)/_aiCrewRatio(e.men):null;
         const lo=conv?Math.round(e.low*conv*10)/10:Number(e.low),hi=conv?Math.round(e.high*conv*10)/10:Number(e.high);
         out+=row(e.split?'Move day':'Hours',(e.men?e.men+' men × ':'')+rng(e.low,e.high)+' h'+(conv?' <span style="color:var(--text3);font-size:11px">(≈'+rng(lo,hi)+' h with '+a.men+')</span>':''),
@@ -23622,6 +23626,15 @@ function _aiEstActualFromJob(e,cj){
     const men=Math.max(0,...mv.map(d=>Number(d.moveMen)||0))||null;
     if(h>0)return {h,src:'move day'+(mv.length>1?'s':'')+' only',cjId:cj.id,date:cj.date,men};
   }
+  // The AI planned a SEPARATE pack day, but the job was packed and moved on the same day (2026-12-04 —
+  // Raghav Gulati: AI 2–4 h move day + 6.5–8.5 h pack day; the job took 6 h in one day). The job's hours
+  // cover packing AND moving, so they can't be scored against the AI's move day — doing so taught the
+  // move-day correction that move days run long. Returned for display only (wholeJob), never scored.
+  if(e&&e.split&&(Number(e.packDays)>0||e.pack)){
+    const trW=getJobTrainingData().find(r=>r&&r.completedJobId===cj.id&&Number(r.actualHours)>0);
+    const hW=trW?Number(trW.actualHours):Number(cj.hours)||0;
+    return hW>0?{h:hW,src:'whole job — packed and moved the same day',cjId:cj.id,date:cj.date,men:Number(trW&&trW.moveMen)||Number(cj.moveMen)||Number(cj.movers)||null,wholeJob:true}:null;
+  }
   const tr=getJobTrainingData().find(r=>r&&r.completedJobId===cj.id&&Number(r.actualHours)>0);
   const h=tr?Number(tr.actualHours):Number(cj.hours)||0;
   return h>0?{h,src:'from completed job',cjId:cj.id,date:cj.date,men:Number(tr&&tr.moveMen)||Number(cj.moveMen)||Number(cj.movers)||null}:null;
@@ -23675,7 +23688,7 @@ function _aiEstYourQuote(e){
 }
 function _aiEstScored(){
   // "Job changed — don't compare" (2026-11-23): left out of the stats and the correction.
-  return _aiEstList().map(e=>{if(e.excluded)return null;const a=_aiEstActual(e);if(!a)return null;
+  return _aiEstList().map(e=>{if(e.excluded)return null;const a=_aiEstActual(e);if(!a||a.wholeJob)return null;
     // CREW (2026-11-24): when the crew that went differs from the crew an estimate was made for, the
     // real hours are converted to that crew's hours with the same crew-speed table the AI uses
     // (5 men ≈ 0.65 of a 3-man day, 6 ≈ 0.58 …), so the work is compared fairly. Drive time isn't scaled.
@@ -23873,7 +23886,8 @@ function renderAIAccuracy(){
   const list=all.slice(0,25).map(e=>{const a=e.excluded?null:sc.find(x=>x.id===e.id);const i=e.inputs||{};const act=e.excluded?_aiEstActual(e):null;
     const what=[i.moveType,i.size,i.vaults?i.vaults+' vaults':'',e.men+' movers',e.usedVideo?'📹':''].filter(Boolean).map(esc).join(' · ');
     const res=e.excluded?('<span style="color:var(--text3)">🚫 job changed — not compared'+(act?' (actual '+act.h+' hrs)':'')+(e.excludedWhy?': '+esc(e.excludedWhy):'')+'</span>'):a?('actual <strong>'+a.actual+' hrs</strong> '+(a.inRange?'<span style="color:var(--accent)">✓ in range</span>':'<span style="color:var(--amber)">'+(a.offPct>0?'+':'')+a.offPct+'%</span>')+' <span style="color:var(--text3)">('+esc(a.actualSrc)+')</span>')
-      :((e.leadId||e.bookedJobId||e.completedJobId)?'<span style="color:var(--text3)">waiting for the job to be completed</span>':'<span style="color:var(--text3)">not linked to a lead or job</span>');
+      :((function(){const w=_aiEstActual(e);return w&&w.wholeJob;})()?(function(){const w=_aiEstActual(e),p=e.pack||{};return '<span style="color:var(--text3)">packed and moved in one day ('+w.h+' hrs) — the AI planned a separate pack day ('+esc(p.dayLo)+'–'+esc(p.dayHi)+' hrs) plus the move day, so it isn\u2019t scored</span>';})()
+      :(e.leadId||e.bookedJobId||e.completedJobId)?'<span style="color:var(--text3)">waiting for the job to be completed</span>':'<span style="color:var(--text3)">not linked to a lead or job</span>');
     return '<div style="padding:6px 0;border-bottom:1px solid var(--border2);font-size:12px'+(e.excluded?';opacity:.65':'')+'"><div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap"><span><strong>'+esc(e.leadName||'(not linked)')+'</strong> · '+esc(String(e.savedAt||'').slice(0,10))+(e.lookingBack?' <span style="color:var(--text3)">· checked looking back</span>':'')+'</span>'
       +'<span><button class="btn" style="font-size:10.5px;padding:2px 7px" onclick="setAIEstActual(\''+e.id+'\')">'+(Number(e.actualHours)>0?'Edit hours':'Type hours')+'</button> <button class="btn" style="font-size:10.5px;padding:2px 7px" title="The job ended up different from what was quoted — leave it out of the accuracy numbers" onclick="toggleAIEstExclude(\''+e.id+'\')">'+(e.excluded?'Compare again':'Job changed')+'</button> <button class="btn" style="font-size:10.5px;padding:2px 7px" onclick="deleteAIEst(\''+e.id+'\')">✕</button></span></div>'
       +'<div style="color:var(--text2)">'+what+'</div><div>AI said <strong>'+esc(e.low)+'–'+esc(e.high)+' hrs</strong>'+(e.split?' (move day)':'')
