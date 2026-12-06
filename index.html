@@ -2860,6 +2860,7 @@ input[type=number]{-moz-appearance:textfield}
     <div class="modal-body">
       <div class="form-grid form-grid-2">
         <div class="form-group full"><label>Full name *</label><input type="text" id="emp-name" placeholder="Employee name"></div>
+        <div class="form-group full"><label>Cell phone</label><input type="tel" id="emp-phone" placeholder="e.g. (415) 555-0123" autocomplete="off"></div>
         <div class="form-group full"><label>Pay type *</label>
           <select id="emp-pay-type" onchange="toggleEmpRates()">
             <option value="">Select…</option>
@@ -18044,11 +18045,12 @@ function setPayrollTab(tab,el){
 // ── EMPLOYEES ──
 let editingEmployeeId=null;
 function calcMixedTotal(){const p=Number(document.getElementById('emp-mixed-payroll').value)||0;const c=Number(document.getElementById('emp-mixed-cash').value)||0;document.getElementById('emp-mixed-total').value=p+c||'';}
-function openAddEmployee(){editingEmployeeId=null;document.getElementById('emp-modal-title').textContent='Add employee';['emp-name','emp-cash-rate','emp-payroll-rate','emp-notes','emp-mixed-payroll','emp-mixed-cash','emp-mixed-total','emp-ot-cash-rate'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});document.getElementById('emp-ot-threshold').value='40';document.getElementById('emp-pay-type').value='';toggleEmpRates();openModal('add-employee');}
+function openAddEmployee(){editingEmployeeId=null;document.getElementById('emp-modal-title').textContent='Add employee';['emp-name','emp-phone','emp-cash-rate','emp-payroll-rate','emp-notes','emp-mixed-payroll','emp-mixed-cash','emp-mixed-total','emp-ot-cash-rate'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});document.getElementById('emp-ot-threshold').value='40';document.getElementById('emp-pay-type').value='';toggleEmpRates();openModal('add-employee');}
 function openEditEmployee(id){
   editingEmployeeId=id;const e=db.employees.find(x=>x.id===id);if(!e)return;
   document.getElementById('emp-modal-title').textContent='Edit employee';
   document.getElementById('emp-name').value=e.name||'';
+  {const _p=document.getElementById('emp-phone');if(_p)_p.value=e.phone||'';}
   document.getElementById('emp-pay-type').value=e.payType||'';
   document.getElementById('emp-cash-rate').value=e.cashRate||'';
   document.getElementById('emp-payroll-rate').value=e.payrollRate||'';
@@ -18073,6 +18075,7 @@ function saveEmployee(){
   const mixedPayroll=Number(document.getElementById('emp-mixed-payroll').value)||0;
   const mixedCash=Number(document.getElementById('emp-mixed-cash').value)||0;
   const emp={name,payType,notes:document.getElementById('emp-notes').value,
+    phone:_fmtEmpPhone((document.getElementById('emp-phone')||{}).value||''),
     cashRate:Number(document.getElementById('emp-cash-rate').value)||0,
     payrollRate:Number(document.getElementById('emp-payroll-rate').value)||0,
     mixedPayroll,
@@ -18084,6 +18087,20 @@ function saveEmployee(){
   if(editingEmployeeId){const e=db.employees.find(x=>x.id===editingEmployeeId);if(e)Object.assign(e,emp);}
   else db.employees.push({id:uid(),...emp,active:true});
   saveDB();closeModal('add-employee');renderEmployees();showToast('✓ Employee saved');
+}
+// Employee cell phone (2026-12-05): stored as typed, tidied to (415) 555-0123 when it's a 10-digit US number.
+function _fmtEmpPhone(v){
+  const t=String(v||'').trim();const d=t.replace(/\D/g,'').replace(/^1(?=\d{10}$)/,'');
+  return d.length===10?'('+d.slice(0,3)+') '+d.slice(3,6)+'-'+d.slice(6):t;
+}
+// Tap to call or text — on a phone these open the Phone / Messages apps.
+function _empPhoneLinks(e){
+  const t=String(e&&e.phone||'').trim();if(!t)return '';
+  const d=t.replace(/[^\d+]/g,'');
+  return '<div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-weight:400">'
+    +'<a href="tel:'+d+'" style="color:var(--accent);text-decoration:underline;text-underline-offset:2px;font-size:12px">'+escHtml(t)+'</a>'
+    +'<a href="tel:'+d+'" class="btn btn-secondary btn-sm" style="font-size:11px;padding:2px 8px;text-decoration:none">📞 Call</a>'
+    +'<a href="sms:'+d+'" class="btn btn-secondary btn-sm" style="font-size:11px;padding:2px 8px;text-decoration:none">💬 Text</a></div>';
 }
 function deactivateEmployee(id){
   if(window._pendingDeleteEmp===id){
@@ -18125,7 +18142,7 @@ function renderEmployees(){
     // Inactive employees are not draggable: they sit in their own table and reordering
     // something hidden from the active list would write a confusing order.
     return`<tr ${isInactive?'':`draggable="true" data-empid="${e.id}" ondragstart="rowDragStart(event)" ondragover="rowDragOver(event)" ondrop="rowDrop(event)" ondragend="rowDragEnd(event)"`} style="${isInactive?'opacity:0.5':'cursor:grab'}">
-      <td style="padding:10px 14px;border-bottom:1px solid var(--border);font-weight:500">${e.name}${isInactive?'<span style="margin-left:6px;font-size:10px;color:var(--text3);font-weight:400">inactive</span>':''}</td>
+      <td style="padding:10px 14px;border-bottom:1px solid var(--border);font-weight:500">${e.name}${isInactive?'<span style="margin-left:6px;font-size:10px;color:var(--text3);font-weight:400">inactive</span>':''}${_empPhoneLinks(e)}</td>
       <td style="padding:10px 14px;border-bottom:1px solid var(--border)"><span class="badge ${e.payType==='cash'?'pill-green':e.payType==='payroll'?'pill-blue':'pill-purple'}">${payLabel[e.payType]||e.payType}</span></td>
       <td style="padding:10px 14px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text2)">${rateDesc}</td>
       <td style="padding:10px 14px;border-bottom:1px solid var(--border);color:var(--text3)"><div class="note-display">${e.notes||'—'}</div></td>
