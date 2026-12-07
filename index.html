@@ -170,6 +170,7 @@ input[type=number]{-moz-appearance:textfield}
     <div class="nav-section-label">Jobs</div>
     <div class="nav-item" onclick="showPage('leads')"><span>◎</span> Leads & Estimates <span id="leads-followup-badge" style="display:none;background:var(--amber);color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:10px;margin-left:4px">0</span></div>
     <div class="nav-item" onclick="showPage('customers')"><span>👤</span> Customers</div>
+    <div class="nav-item" onclick="showPage('contacts');renderContacts()"><span>📇</span> Contacts</div>
     <div class="nav-item" onclick="showPage('quotes')"><span>📄</span> Quotes</div>
     <div class="nav-item" onclick="showPage('booked')"><span>✓</span> Booked Jobs</div>
     <div class="nav-item" onclick="showPage('completed')"><span>▣</span> Completed Jobs</div>
@@ -1080,6 +1081,17 @@ input[type=number]{-moz-appearance:textfield}
             <div id="fc-result" style="margin-top:16px"></div>
           </div>
         </div>
+      </div>
+    </div>
+    <div class="page" id="page-contacts">
+      <div style="max-width:820px">
+        <div class="filter-bar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+          <div class="search-bar" style="flex:1;min-width:180px"><span style="color:var(--text3)">⌕</span><input type="text" id="ct-search" placeholder="Search name, company, phone, notes…" oninput="filterContacts(this.value)"></div>
+          <select id="ct-filter-cat" onchange="filterContactsCat(this.value)"><option value="">All types</option></select>
+          <button class="btn btn-primary" onclick="openContactModal()">+ Add contact</button>
+        </div>
+        <div id="contacts-count" style="font-size:12px;color:var(--text3);margin-bottom:8px"></div>
+        <div id="contacts-list"></div>
       </div>
     </div>
     <div class="page" id="page-fleet">
@@ -2853,6 +2865,28 @@ input[type=number]{-moz-appearance:textfield}
   </div>
 </div>
 
+
+<div class="modal-bg" id="modal-contact">
+  <div class="modal" style="max-width:480px">
+    <div class="modal-header"><div class="modal-title" id="ct-modal-title">Add contact</div><button class="modal-close" onclick="closeModal('contact')">✕</button></div>
+    <div class="modal-body">
+      <div class="form-grid form-grid-2">
+        <div class="form-group"><label>Name</label><input type="text" id="ct-name" placeholder="e.g. Gregg"></div>
+        <div class="form-group"><label>Company</label><input type="text" id="ct-company" placeholder="e.g. Acme Insurance"></div>
+        <div class="form-group full"><label>Type</label><select id="ct-category"><option value="">Select…</option></select></div>
+        <div class="form-group"><label>Phone</label><input type="tel" id="ct-phone" placeholder="(415) 555-0123"></div>
+        <div class="form-group"><label>Email</label><input type="email" id="ct-email" placeholder="name@company.com"></div>
+        <div class="form-group full"><label>Address</label><input type="text" id="ct-address" placeholder="Street, city"></div>
+        <div class="form-group full"><label>Notes</label><textarea id="ct-notes" style="min-height:60px" placeholder="What they do for us, account numbers, hours…"></textarea></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-danger" id="ct-delete-btn" style="display:none;margin-right:auto" onclick="deleteContact()">Delete</button>
+      <button class="btn btn-secondary" onclick="closeModal('contact')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveContact()">Save contact</button>
+    </div>
+  </div>
+</div>
 
 <div class="modal-bg" id="modal-add-employee">
   <div class="modal" style="max-width:480px">
@@ -5020,6 +5054,82 @@ document.addEventListener('visibilitychange',function(){
   }
 });
 const pageTitles={dashboard:['Dashboard','Your business at a glance'],leads:['Leads & Estimates','Track and manage all incoming leads'],customers:['Customers','Your customer database'],quotes:['Quotes','All quotes sent to customers'],booked:['Booked Jobs','Confirmed upcoming moves'],completed:['Completed Jobs','Full job history and payment tracking'],calendar:['Calendar','All jobs and estimates at a glance'],analytics:['Analytics','Lead sources, close rates, and revenue'],payroll:['Payroll & Cash','Employee hours, wages, and cash tracking'],settings:['Settings','Business info, crew, and rates'],aiquote:['AI Quote Builder','Instant estimates based on your real job data'],packcalc:['Packing Materials Calculator','Estimate packing costs by job size and type'],fuelcalc:['Fuel Calculator','Quick fuel charge from the warehouse and back'],demand:['Demand & Pricing','Your busiest and quietest days — where to charge more and where to discount']};
+// ── Contacts: people and businesses who aren't customers (2026-12-05) ─────────────────────────────
+// Insurance agent, suppliers, building managers, realtors, repair shops… Kept in Settings
+// (db.settings.contacts) so it syncs between devices with the same merge + shared deletion list the
+// saved AI estimates use. On a phone, numbers call/text, emails open Mail, addresses open Maps.
+pageTitles.contacts=['Contacts','People and businesses we work with — not customers'];
+const _CONTACT_CATS=['Insurance','Vendor / supplier','Realtor','Stager','Building / property manager','Truck & repairs','Storage','Other'];
+let _contactFilter={text:'',cat:''},_editingContactId=null;
+function _contactsList(){if(!db.settings)db.settings={};if(!Array.isArray(db.settings.contacts))db.settings.contacts=[];return db.settings.contacts;}
+function _ctPhoneDigits(p){return String(p||'').replace(/[^\d+]/g,'');}
+function renderContacts(){
+  const el=document.getElementById('contacts-list');if(!el)return;
+  const catSel=document.getElementById('ct-filter-cat');
+  if(catSel&&catSel.options.length<=1)catSel.innerHTML='<option value="">All types</option>'+_CONTACT_CATS.map(c=>'<option>'+escHtml(c)+'</option>').join('');
+  const q=_contactFilter.text.trim().toLowerCase();
+  let list=_contactsList().filter(c=>c&&c.id);
+  if(_contactFilter.cat)list=list.filter(c=>c.category===_contactFilter.cat);
+  if(q)list=list.filter(c=>[c.name,c.company,c.category,c.phone,c.email,c.address,c.notes].some(v=>String(v||'').toLowerCase().includes(q)||(/\d{3}/.test(q)&&_ctPhoneDigits(v).includes(q.replace(/\D/g,'')))));
+  list.sort((a,b)=>String(a.name||a.company||'').toLowerCase().localeCompare(String(b.name||b.company||'').toLowerCase()));
+  const lk='color:var(--accent);text-decoration:underline;text-underline-offset:2px';
+  el.innerHTML=list.length?list.map(c=>{
+    const d=_ctPhoneDigits(c.phone);
+    return '<div class="card" id="ct-'+c.id+'" style="margin-bottom:10px"><div class="card-body" style="padding:12px 14px">'
+      +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap">'
+      +'<div><div style="font-weight:600;font-size:14px">'+escHtml(c.name||c.company||'(no name)')+'</div>'
+      +((c.company&&c.name)?'<div style="font-size:12.5px;color:var(--text2)">'+escHtml(c.company)+'</div>':'')
+      +(c.category?'<span class="badge pill-gray" style="font-size:10.5px;margin-top:4px">'+escHtml(c.category)+'</span>':'')+'</div>'
+      +'<button class="btn btn-secondary btn-sm" onclick="openContactModal(\''+c.id+'\')">Edit</button></div>'
+      +'<div style="margin-top:8px;display:flex;flex-direction:column;gap:5px;font-size:13px">'
+      +(c.phone?'<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><a href="tel:'+d+'" style="'+lk+'">'+escHtml(c.phone)+'</a>'
+        +'<a href="tel:'+d+'" class="btn btn-secondary btn-sm" style="font-size:11px;padding:2px 8px;text-decoration:none">📞 Call</a>'
+        +'<a href="sms:'+d+'" class="btn btn-secondary btn-sm" style="font-size:11px;padding:2px 8px;text-decoration:none">💬 Text</a></div>':'')
+      +(c.email?'<div><a href="mailto:'+escHtml(c.email)+'" style="'+lk+'">'+escHtml(c.email)+'</a></div>':'')
+      +(c.address?'<div><a href="https://maps.apple.com/?q='+encodeURIComponent(c.address)+'" target="_blank" rel="noopener" style="'+lk+'">'+escHtml(c.address)+'</a></div>':'')
+      +(c.notes?'<div style="color:var(--text2);white-space:pre-wrap">'+escHtml(c.notes)+'</div>':'')
+      +'</div></div></div>';}).join('')
+    :'<div class="empty-state"><div class="empty-title">'+(_contactsList().length?'No contacts match':'No contacts yet')+'</div><div class="empty-sub">Add people and businesses you work with — your insurance agent, suppliers, building managers.</div></div>';
+  const cnt=document.getElementById('contacts-count');if(cnt)cnt.textContent=_contactsList().length+' contact'+(_contactsList().length===1?'':'s');
+}
+function filterContacts(v){_contactFilter.text=v||'';renderContacts();}
+function filterContactsCat(v){_contactFilter.cat=v||'';renderContacts();}
+function openContactModal(id){
+  _editingContactId=id||null;const c=id?_contactsList().find(x=>x.id===id):null;
+  const cat=document.getElementById('ct-category');
+  if(cat&&cat.options.length<=1)cat.innerHTML='<option value="">Select…</option>'+_CONTACT_CATS.map(x=>'<option>'+escHtml(x)+'</option>').join('');
+  [['ct-name','name'],['ct-company','company'],['ct-category','category'],['ct-phone','phone'],['ct-email','email'],['ct-address','address'],['ct-notes','notes']]
+    .forEach(([el,k])=>{const e=document.getElementById(el);if(e)e.value=(c&&c[k])||'';});
+  document.getElementById('ct-modal-title').textContent=c?'Edit contact':'Add contact';
+  document.getElementById('ct-delete-btn').style.display=c?'':'none';
+  openModal('contact');
+}
+function saveContact(){
+  const g=id=>((document.getElementById(id)||{}).value||'').trim();
+  const name=g('ct-name'),company=g('ct-company');
+  if(!name&&!company){showToast('Add a name or a company.');return;}
+  const now=new Date().toISOString();
+  const rec={name,company,category:g('ct-category'),phone:typeof _fmtEmpPhone==='function'?_fmtEmpPhone(g('ct-phone')):g('ct-phone'),
+    email:g('ct-email').toLowerCase(),address:g('ct-address'),notes:g('ct-notes'),_editedAt:now};
+  const list=_contactsList();
+  if(_editingContactId){const c=list.find(x=>x.id===_editingContactId);if(c)Object.assign(c,rec);}
+  else list.push({id:uid(),savedAt:now,...rec});
+  saveDB();closeModal('contact');renderContacts();showToast('✓ Contact saved');
+}
+function deleteContact(){
+  if(!_editingContactId)return;const c=_contactsList().find(x=>x.id===_editingContactId);
+  if(!confirm('Delete '+((c&&(c.name||c.company))||'this contact')+'?'))return;
+  db.settings.contacts=_contactsList().filter(x=>x.id!==_editingContactId);
+  db.settings.agentTestDeleted=[...(db.settings.agentTestDeleted||[]),_editingContactId].slice(-300);   // shared deletion list, so other devices drop it too
+  saveDB();closeModal('contact');renderContacts();showToast('Contact deleted');
+}
+function openContactFromSearch(id){
+  try{closeGlobalSearch();}catch(_){}
+  _contactFilter={text:'',cat:''};const s=document.getElementById('ct-search');if(s)s.value='';const f=document.getElementById('ct-filter-cat');if(f)f.value='';
+  showPage('contacts');renderContacts();
+  setTimeout(()=>{const el=document.getElementById('ct-'+id);if(el){el.scrollIntoView({behavior:'smooth',block:'center'});el.style.outline='2px solid var(--accent)';setTimeout(()=>{el.style.outline='';},2500);}},120);
+}
+
 function showPage(n){document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.querySelectorAll('.nav-item').forEach(x=>x.classList.remove('active'));document.getElementById('page-'+n).classList.add('active');document.querySelectorAll('.nav-item').forEach(x=>{if(x.getAttribute('onclick')&&x.getAttribute('onclick').includes("'"+n+"'"))x.classList.add('active');});const[t,s]=pageTitles[n]||[n,''];document.getElementById('page-title').textContent=t;document.getElementById('page-sub').textContent=s;if(n==='dashboard')renderDashboard();if(n==='leads')renderLeads();if(n==='customers')renderCustomers();if(n==='quotes')renderQuotes();if(n==='booked')renderBooked();if(n==='completed')renderCompleted();if(n==='calendar')renderCalendar();if(n==='analytics')renderAnalytics();if(n==='payroll'){initPayrollDB();renderEmployees();}if(n==='settings')renderSettings();if(n==='aiquote'){renderAIQuote();if(typeof renderAIAccuracy==='function')try{renderAIAccuracy();}catch(e){}}if(n==='agentreply'&&typeof renderAgentResults==='function')renderAgentResults();if(n==='settings'&&typeof renderBackups==='function')renderBackups();}
 // Paste-to-lead: takes free-form text (email, SMS, notes) and extracts structured lead fields
 // using regex pattern matching, then auto-fills the New Lead form for review.
@@ -5985,6 +6095,7 @@ function _mergeAgentSettings(localSettings){
   db.settings.agentTestSet=mergeList(db.settings.agentTestSet,localSettings.agentTestSet,150);
   db.settings.agentExamples=mergeList(db.settings.agentExamples,localSettings.agentExamples,5);
   db.settings.aiEstimates=mergeList(db.settings.aiEstimates,localSettings.aiEstimates,300);   // saved AI estimates (2026-11-23)
+  db.settings.contacts=mergeList(db.settings.contacts,localSettings.contacts,2000);   // contacts — not customers (2026-12-05)
 }
 function _arTestSet(){if(!db.settings)db.settings={};if(!Array.isArray(db.settings.agentTestSet))db.settings.agentTestSet=[];return db.settings.agentTestSet;}
 function saveAgentTest(){
@@ -17925,6 +18036,12 @@ function globalSearch(val){
       latestJob:null,latestLead:null,isBooked:true,bookedJobId:j.id,leadId:j.leadId||null,noteSnip:noteHitJ?_notesSnippet(j,q):''});
   });
 
+  // Contacts (2026-12-05): people and businesses who aren't customers — e.g. "Gregg, insurance".
+  const _ctHits=(db.settings&&Array.isArray(db.settings.contacts)?db.settings.contacts:[]).filter(c=>c&&c.id&&[c.name,c.company,c.category,c.email,c.notes].some(v=>String(v||'').toLowerCase().includes(q))||(c&&q.replace(/\D/g,'').length>=3&&String(c.phone||'').replace(/\D/g,'').includes(q.replace(/\D/g,'')))).slice(0,8);
+  const _ctHtml=_ctHits.map(c=>`<div onclick="openContactFromSearch('${c.id}')" style="padding:12px 14px;cursor:pointer;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background=''">
+      <div><div style="font-size:13px;font-weight:500;margin-bottom:3px">${escHtml(c.name||c.company||'')}</div><div style="font-size:11.5px;color:var(--text2)">${[c.name&&c.company?escHtml(c.company):'',c.phone?escHtml(c.phone):''].filter(Boolean).join(' · ')}</div></div>
+      <div style="display:flex;gap:4px;align-items:center">${c.category?`<span class="badge pill-gray">${escHtml(c.category)}</span>`:''}<span class="badge pill-blue">📇 Contact</span></div></div>`).join('');
+  if(!matched.length&&_ctHtml){results.innerHTML=_ctHtml;results.style.display='block';return;}
   if(!matched.length){
     results.innerHTML=`<div style="padding:20px;text-align:center;font-size:13px;color:var(--text3)">No results for "${val}"</div>`;
     results.style.display='block';return;
@@ -17954,7 +18071,7 @@ function globalSearch(val){
       </div>
       <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;align-items:center">${badges.join('')}${(c.latestLead&&c.latestLead.status==='Did not book'&&!c.isBooked)?`<button class="btn btn-secondary btn-sm" style="font-size:11px;padding:2px 8px;color:var(--accent);border-color:var(--accent)" title="Bring this lead back from Did not book" onclick="event.stopPropagation();_reactivateAndOpen('${c.latestLead.id}')">↩ Reactivate</button>`:''}</div>
     </div>`;
-  }).join('');
+  }).join('')+_ctHtml;
   results.style.display='block';
 }
 
