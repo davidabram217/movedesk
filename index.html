@@ -338,6 +338,10 @@ input[type=number]{-moz-appearance:textfield}
         </div>
         <div class="card"><div class="card-header"><div class="card-title">Estimate close rates</div></div><div class="card-body" id="estimate-chart"></div></div>
       </div>
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-header"><div class="card-title">Value by original source</div><div style="font-size:11.5px;color:var(--text3)">Every completed job — repeat jobs included — counted under the source that FIRST brought the customer to us. All time.</div></div>
+        <div class="card-body" id="source-ltv-chart"></div>
+      </div>
       <div style="display:grid;grid-template-columns:1fr;gap:16px;margin-bottom:16px" id="staff-close-rate-grid">
         <!-- Per-staff close rate cards rendered dynamically here -->
       </div>
@@ -15971,8 +15975,58 @@ function renderZipChart(){
     +(missing?'<div style="margin-top:10px;font-size:11.5px;color:var(--amber)">'+missing+' job'+(missing===1?'':'s')+' in this period have no zip recorded</div>':'');
 }
 
+// ── Value by original source (2026-12-05) ──────────────────────────────────────────────────────
+// Groups every completed job under the person who booked it, then credits ALL of that person's jobs to
+// the source of their FIRST lead (a later "Repeat customer" lead doesn't replace it). Shows which
+// sources bring customers who come back. Each job's own source is unchanged everywhere else.
+function _sourceLtvRows(){
+  const norm=s=>String(s||'').trim();
+  const isRepeat=s=>/^repeat customer$/i.test(norm(s));
+  const pkey=o=>{const d=String(o&&o.phone||'').replace(/\D/g,'').slice(-10);return d.length>=7?'p'+d:('n'+String(o&&o.name||'').trim().toLowerCase());};
+  const leadsBy={};(db.leads||[]).forEach(l=>{if(!l||!l.name)return;(leadsBy[pkey(l)]=leadsBy[pkey(l)]||[]).push(l);const nk='n'+String(l.name).trim().toLowerCase();if(nk!==pkey(l))(leadsBy[nk]=leadsBy[nk]||[]).push(l);});
+  const people={};
+  (db.completedJobs||[]).forEach(j=>{
+    if(!j)return;const lead=j.leadId?(db.leads||[]).find(l=>l.id===j.leadId):null;
+    const k=pkey(lead&&lead.phone?lead:j);
+    (people[k]=people[k]||{jobs:[],keys:new Set()}).jobs.push(j);
+    people[k].keys.add(k);people[k].keys.add('n'+String(j.name||'').trim().toLowerCase());
+  });
+  const out={};
+  Object.values(people).forEach(p=>{
+    const leads=[];const seen=new Set();p.keys.forEach(k=>(leadsBy[k]||[]).forEach(l=>{if(!seen.has(l.id)){seen.add(l.id);leads.push(l);}}));
+    const dated=leads.map(l=>({src:l.source,det:l.sourceDetail,at:String(l.createdAt||l.date||'')}))
+      .concat(p.jobs.map(j=>({src:j.source,det:j.sourceDetail,at:String(j.date||'')})))
+      .filter(x=>norm(x.src)).sort((a,b)=>a.at.localeCompare(b.at));
+    const first=dated.find(x=>!isRepeat(x.src))||null;
+    const src=first?norm(first.src):(dated.length?'Repeat customer (original unknown)':'Unknown');
+    const det=first?norm(first.det):'';
+    const rev=p.jobs.reduce((a,j)=>a+(Number(j.total)||0),0);
+    const r=out[src]=out[src]||{src,customers:0,jobs:0,revenue:0,cameBack:0,details:{}};
+    r.customers++;r.jobs+=p.jobs.length;r.revenue+=rev;if(p.jobs.length>1)r.cameBack++;
+    if(det){const d=r.details[det]=r.details[det]||{customers:0,jobs:0,revenue:0};d.customers++;d.jobs+=p.jobs.length;d.revenue+=rev;}
+  });
+  return Object.values(out).sort((a,b)=>b.revenue-a.revenue);
+}
+function renderSourceLtv(){
+  const el=document.getElementById('source-ltv-chart');if(!el)return;
+  const rows=_sourceLtvRows();
+  if(!rows.length){el.innerHTML='<div class="empty-state"><div class="empty-title">No completed jobs yet</div></div>';return;}
+  const th='padding:6px 8px;text-align:right;font-size:10.5px;color:var(--text3);font-weight:500;border-bottom:1px solid var(--border)';
+  const td='padding:7px 8px;text-align:right;border-bottom:1px solid var(--border2)';
+  el.innerHTML='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead><tr>'
+    +'<th style="'+th+';text-align:left">Original source</th><th style="'+th+'">Customers</th><th style="'+th+'">Jobs</th><th style="'+th+'">Revenue</th><th style="'+th+'">Per customer</th><th style="'+th+'">Came back</th></tr></thead><tbody>'
+    +rows.map(r=>{
+      const dets=Object.keys(r.details).sort((a,b)=>r.details[b].revenue-r.details[a].revenue);
+      const main='<tr><td style="'+td+';text-align:left;font-weight:600">'+escHtml(r.src)+'</td><td style="'+td+'">'+r.customers+'</td><td style="'+td+'">'+r.jobs+'</td><td style="'+td+';font-weight:600">'+fmtMoney(r.revenue)+'</td><td style="'+td+'">'+fmtMoney(r.customers?r.revenue/r.customers:0)+'</td><td style="'+td+'">'+r.cameBack+(r.customers?' <span style="color:var(--text3)">('+Math.round(r.cameBack/r.customers*100)+'%)</span>':'')+'</td></tr>';
+      const sub=dets.length>1||(dets.length===1&&/realtor|referral|stager|building/i.test(r.src))?'<tr><td colspan="6" style="padding:0 8px 8px 18px;border-bottom:1px solid var(--border2)"><details><summary style="cursor:pointer;font-size:11.5px;color:var(--text2)">By name ('+dets.length+')</summary>'
+        +dets.map(n=>{const d=r.details[n];return '<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:3px 0"><span>'+escHtml(n)+'</span><span style="color:var(--text2)">'+d.customers+' customer'+(d.customers===1?'':'s')+' · '+d.jobs+' job'+(d.jobs===1?'':'s')+' · <strong>'+fmtMoney(d.revenue)+'</strong></span></div>';}).join('')
+        +'</details></td></tr>':'';
+      return main+sub;}).join('')
+    +'</tbody></table></div><div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.5">"Came back" = customers with more than one completed job. Revenue is the total charged on their completed jobs. Each job still keeps its own source in the other charts — a return job shows there as Repeat customer.</div>';
+}
 function renderAnalytics(){
   try{_migrateDnbReasons();}catch(_){}
+  try{setTimeout(renderSourceLtv,0);}catch(_){}
   // Refresh staff filter from current settings (db.settings.crew may have loaded since page init)
   staffFilter=_getStaffFilter();
   // Populate year selector
@@ -21171,7 +21225,8 @@ function viewCustomer(custId){
     (jobCount>1?' · Repeat customer':'');
   document.getElementById('cv-phone').textContent=c.phone||'—';
   document.getElementById('cv-email').textContent=c.email||'—';
-  {const _l=_custLatestLead(custId);const _se=document.getElementById('cv-source');if(_se)_se.textContent=_l&&_l.source?(_l.source+(_l.sourceDetail?' · '+_l.sourceDetail:'')):'—';
+  {const _l=_custOriginalLead(custId);const _se=document.getElementById('cv-source');
+   if(_se){const _rep=_custRepeatSince(custId,_l);_se.textContent=_l&&_l.source?(_l.source+(_l.sourceDetail?' · '+_l.sourceDetail:'')+(_rep?' · repeat customer since '+fmtDate(_rep):'')):'—';}
    const _ed=document.getElementById('cv-edit');if(_ed)_ed.style.display='none';}
   document.getElementById('cv-notes').value=c.notes||'';
 
@@ -21219,9 +21274,23 @@ function _custLatestLead(custId){
   const h=getCustomerHistory(custId);
   return h.leads.slice().sort((a,b)=>String(b.createdAt||b.date||'').localeCompare(String(a.createdAt||a.date||'')))[0]||null;
 }
+// How a customer FIRST found us (2026-12-05): their earliest lead with a real source — a later
+// "Repeat customer" lead doesn't replace it (Mellissa Williamson: Realtor first, then repeat).
+// The customer profile shows and edits this one. Each job keeps its own source for analytics.
+function _custOriginalLead(custId){
+  const h=getCustomerHistory(custId);
+  const byAge=h.leads.slice().sort((a,b)=>String(a.createdAt||a.date||'').localeCompare(String(b.createdAt||b.date||'')));
+  return byAge.find(l=>l&&l.source&&!/^repeat customer$/i.test(String(l.source).trim()))||byAge[0]||null;
+}
+function _custRepeatSince(custId,orig){
+  const h=getCustomerHistory(custId);
+  const rep=h.leads.filter(l=>l&&l!==orig&&/^repeat customer$/i.test(String(l.source||'').trim()))
+    .sort((a,b)=>String(a.createdAt||a.date||'').localeCompare(String(b.createdAt||b.date||'')))[0];
+  return rep?String(rep.createdAt||rep.date||'').slice(0,10):'';
+}
 function openEditCustomer(){
   const c=db.customers.find(x=>x.id===currentCustomerId);if(!c)return;
-  const l=_custLatestLead(c.id);const g=id=>document.getElementById(id);
+  const l=_custOriginalLead(c.id);const g=id=>document.getElementById(id);
   g('cv-e-name').value=c.name||'';g('cv-e-phone').value=c.phone||'';g('cv-e-email').value=c.email||'';
   const src=g('nl-source');g('cv-e-source').innerHTML=src?src.innerHTML:'<option value="">Select…</option>';
   g('cv-e-source').value=(l&&l.source)||'';g('cv-e-source-detail').value=(l&&l.sourceDetail)||'';
@@ -21232,7 +21301,7 @@ function saveEditCustomer(){
   const c=db.customers.find(x=>x.id===currentCustomerId);if(!c)return;const g=id=>document.getElementById(id);
   const name=g('cv-e-name').value.trim();if(!name){showToast('Please enter a name.');return;}
   const hist=getCustomerHistory(c.id);   // match with the OLD details before changing them
-  const latest=_custLatestLead(c.id);
+  const latest=_custOriginalLead(c.id);   // the source shown on the profile is the ORIGINAL one (2026-12-05)
   const phone=g('cv-e-phone').value.trim(),email=g('cv-e-email').value.trim(),now=new Date().toISOString();
   c.name=name;c.phone=phone;c.email=email;
   const touch=o=>{o.name=name;o.phone=phone;o.email=email;o._localEditedAt=now;};
