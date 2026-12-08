@@ -5797,7 +5797,7 @@ function openModal(n){
     resetNewLeadForm();
     restoreLeadDraft();
   }
-  if(n==='quote-builder'){try{_qbRenderOptionsBar();}catch(_){}}
+  if(n==='quote-builder'){try{_qbRefreshHeader();}catch(_){}try{_qbRenderOptionsBar();}catch(_){}}
   document.getElementById('modal-'+n).classList.add('open');
 }
 function closeModal(n){document.getElementById('modal-'+n).classList.remove('open');}
@@ -19241,6 +19241,26 @@ function openQuoteBuilder(leadId){
 // Render the "prior sent quote(s) exist for this lead" banner inside the Quote Builder.
 // Called from every Builder entry point. Hides the banner when there are no prior sent quotes
 // or when currentDraftId itself is a clone of a prior quote (we don't want duplicate banners).
+// Quote Builder header always matches the customer whose quote is open (2026-12-08, Section 1 unlock).
+// "Start new quote based on this one", opening a draft from the Quotes list, etc. loaded the quote but
+// left the previous customer's name line, office notes and "previous quotes" box on screen (Wilson's
+// draft showed under Sebastian's name). Redrawn from currentQuoteLeadId every time the builder opens.
+function _qbRefreshHeader(){
+  const cur=typeof currentQuoteId!=='undefined'&&currentQuoteId?(db.quotes||[]).find(q=>q.id===currentQuoteId):null;
+  const lid=(typeof currentQuoteLeadId!=='undefined'&&currentQuoteLeadId)||(cur&&cur.leadId)||null;
+  const l=lid?(db.leads||[]).find(x=>x.id===lid):null;
+  const sum=document.getElementById('qb-lead-summary');
+  if(sum)sum.textContent=l?`${l.name} · ${l.phone||''} · ${fmtDate(l.date)}`:(cur&&cur.customerName?cur.customerName:'New quote');
+  const _banner=document.getElementById('qb-lead-notes-banner');
+  if(_banner){
+    if(l&&l.officeNotes){
+      const _esc=function(x){const d=document.createElement('div');d.textContent=x||'';return d.innerHTML.replace(/\n/g,'<br>');};
+      _banner.innerHTML='<div style="padding:11px 14px;background:var(--surface2);border-left:3px solid #b7860b;border-radius:4px"><div style="font-size:10.5px;font-weight:600;color:#b7860b;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">🔒 Office notes from lead</div><div style="font-size:12.5px;color:var(--text);line-height:1.55;font-style:italic">'+_esc(l.officeNotes)+'</div><div style="font-size:10.5px;color:var(--text3);margin-top:8px">Internal only — not sent to the customer.</div></div>';
+      _banner.style.display='block';
+    }else{_banner.innerHTML='';_banner.style.display='none';}
+  }
+  try{if(lid)_renderPriorSentBanner(lid,currentQuoteId);else{const b=document.getElementById('qb-prior-quote-banner');if(b){b.style.display='none';b.innerHTML='';}}}catch(_){}
+}
 function _renderPriorSentBanner(leadId,currentDraftId){
   const banner=document.getElementById('qb-prior-quote-banner');
   if(!banner)return;
