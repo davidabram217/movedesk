@@ -3642,8 +3642,8 @@ async function loadDB(){
     // Match by bookedJobId (the back-reference on the completed job) — NOT by id, which is always
     // different since a fresh uid is generated for each completed record. Also fall back to
     // name+date matching for old records that might be missing the bookedJobId link.
-    const completedBookedIds=new Set((db.completedJobs||[]).map(j=>j.bookedJobId).filter(Boolean));
-    const completedNameDates=new Set((db.completedJobs||[]).map(j=>(j.name||'')+'|'+(j.date||'')));
+    const completedBookedIds=new Set((db.completedJobs||[]).filter(_cjFinal).map(j=>j.bookedJobId).filter(Boolean));
+    const completedNameDates=new Set((db.completedJobs||[]).filter(_cjFinal).map(j=>(j.name||'')+'|'+(j.date||'')));
     const orphans=(db.bookedJobs||[]).filter(j=>{
       if(completedBookedIds.has(j.id))return true;
       // Fallback for older records without bookedJobId set
@@ -3691,10 +3691,10 @@ async function loadDB(){
     // but the lead-status update missed (e.g. broken leadId link at the moment of completion).
     // Primary match: direct leadId. Legacy fallback: name+date (both required — strong enough
     // to avoid false positives — for old completedJobs that don't have a leadId stored).
-    const _completedLeadIdSet=new Set((db.completedJobs||[]).map(j=>j.leadId).filter(Boolean));
+    const _completedLeadIdSet=new Set((db.completedJobs||[]).filter(_cjFinal).map(j=>j.leadId).filter(Boolean));
     const _legacyCompletedKeys=new Set(
       (db.completedJobs||[])
-        .filter(j=>!j.leadId&&j.name&&j.date)
+        .filter(j=>!j.partial&&!j.leadId&&j.name&&j.date)
         .map(j=>(j.name||'').trim().toLowerCase()+'|'+(j.date||''))
     );
     let _completedFixed=0;
@@ -3714,7 +3714,7 @@ async function loadDB(){
       // ambiguous match, so two people (or two jobs) with the same name are left for a human.
       if(!_isCompleted&&l.name){
         const _nm=l.name.trim().toLowerCase();
-        const _compSameName=(db.completedJobs||[]).filter(j=>((j.name||'').trim().toLowerCase())===_nm);
+        const _compSameName=(db.completedJobs||[]).filter(j=>!j.partial&&((j.name||'').trim().toLowerCase())===_nm);
         const _leadsSameName=(db.leads||[]).filter(x=>((x.name||'').trim().toLowerCase())===_nm);
         if(_compSameName.length===1&&_leadsSameName.length===1)_isCompleted=true;
       }
@@ -3788,7 +3788,7 @@ async function loadDB(){
     // Same logic as refreshFromSupabase but runs once at app open. Fixes existing drift
     // (e.g. Susan currently in both booked and completed) the moment the app boots up.
     try{
-      const _completedLeadIdsLD=new Set((db.completedJobs||[]).map(c=>c.leadId).filter(Boolean));
+      const _completedLeadIdsLD=new Set((db.completedJobs||[]).filter(_cjFinal).map(c=>c.leadId).filter(Boolean));
       let _ldExclusionFixed=0;
       let _ldTombstones={};
       try{_ldTombstones=JSON.parse(localStorage.getItem('movedesk_booked_tombstones')||'{}');}catch(_){}
@@ -4920,7 +4920,7 @@ async function refreshFromSupabase(){
     // bug. Previous attempts matched by bookedJobId or name+date and kept missing edge cases.
     // leadId is the canonical link the lead-state invariant rests on.
     try{
-      const _completedLeadIds=new Set((db.completedJobs||[]).map(c=>c.leadId).filter(Boolean));
+      const _completedLeadIds=new Set((db.completedJobs||[]).filter(_cjFinal).map(c=>c.leadId).filter(Boolean));
       let _exclusionFixed=0;
       let _tombstones={};
       try{_tombstones=JSON.parse(localStorage.getItem('movedesk_booked_tombstones')||'{}');}catch(_){}
@@ -4950,11 +4950,11 @@ async function refreshFromSupabase(){
     // legacy completedJobs that don't have a leadId (old data), also matches by name+date.
     try{
       const _bookedLeadIdSet=new Set((db.bookedJobs||[]).filter(j=>!j._draft).map(j=>j.leadId).filter(Boolean));
-      const _completedLeadIdSet=new Set((db.completedJobs||[]).map(j=>j.leadId).filter(Boolean));
+      const _completedLeadIdSet=new Set((db.completedJobs||[]).filter(_cjFinal).map(j=>j.leadId).filter(Boolean));
       // Legacy fallback: for completedJobs missing leadId, build a Set of "name|date" keys
       const _legacyCompletedKeys=new Set(
         (db.completedJobs||[])
-          .filter(j=>!j.leadId&&j.name&&j.date)
+          .filter(j=>!j.partial&&!j.leadId&&j.name&&j.date)
           .map(j=>(j.name||'').trim().toLowerCase()+'|'+(j.date||''))
       );
       const _today=new Date().toISOString().split('T')[0];
@@ -5275,10 +5275,27 @@ function extractLeadFromText(text){
   const _wh='925 Palou Ave, San Francisco, CA 94124';
   [['from','fromAddress','fromZip','fromCity'],['to','toAddress','toZip','toCity']].forEach(([k,a,z,c])=>{
     const v=_lab(k);if(!v)return;
-    if(/^\d+\s+\S/.test(v)){out[a]=v.replace(/[.;]+$/,'');const zm=v.match(/\b(\d{5})\b/);if(zm)out[z]=zm[1];}
+    if(/^\d+\s+\S/.test(v)){out[a]=v.replace(/[.;]+$/,'').replace(/,\s*SF\b/i,', San Francisco');const zm=v.match(/\b(\d{5})\b/);if(zm)out[z]=zm[1];else delete out[z];}
     else if(/care\s*more|our\s+(?:storage|warehouse)|\bstorage\b|warehouse/i.test(v)){out[a]=_wh;out[z]='94124';out[c]='San Francisco';out.storage=true;}
     if(out[a]&&!out[c]&&/,\s*SF\b|\bSan Francisco\b/i.test(out[a]))out[c]='San Francisco';
   });
+  // More than one pick-up / drop-off (2026-12-05): every labelled line that starts with a street number —
+  // "From:", "Pickup 2:", "2nd pickup:", "Stop 2:", "To:", "Drop-off 2:", "Delivery:" … The first of each
+  // kind is the main address (above); the rest become extra stops. "Then:" lines are later plans — ignored.
+  {
+    const P=/^\s*(?:from|pick[\s-]?up(?:\s*(?:#?\d+|location\s*\d*))?|(?:2nd|second|3rd|third)\s+pick[\s-]?up|load(?:ing)?(?:\s+location)?(?:\s*#?\d+)?|stop\s*#?\d+)\s*[:\-–]\s*(.+)$/i;
+    const D=/^\s*(?:to|drop[\s-]?off(?:\s*(?:#?\d+|location\s*\d*))?|(?:2nd|second|3rd|third)\s+drop[\s-]?off|unload(?:ing)?(?:\s+location)?(?:\s*#?\d+)?|deliver(?:y)?(?:\s*#?\d+)?)\s*[:\-–]\s*(.+)$/i;
+    const picks=[],drops=[];
+    t.split('\n').forEach(line=>{let m;
+      if((m=line.match(P))&&/^\d+\s+\S/.test(m[1].trim()))picks.push(m[1].trim().replace(/[.;]+$/,''));
+      else if((m=line.match(D))&&/^\d+\s+\S/.test(m[1].trim()))drops.push(m[1].trim().replace(/[.;]+$/,''));});
+    const same=(a,b)=>String(a||'').toLowerCase().replace(/\W/g,'')===String(b||'').toLowerCase().replace(/\W/g,'');
+    const ep=picks.filter(x=>!same(x,out.fromAddress)),ed=drops.filter(x=>!same(x,out.toAddress));
+    if(!out.fromAddress&&ep.length)out.fromAddress=ep.shift();
+    if(!out.toAddress&&ed.length)out.toAddress=ed.shift();
+    if(ep.length)out.extraPickups=ep.slice(0,3).map(a=>({address:a}));
+    if(ed.length)out.extraDropoffs=ed.slice(0,3).map(a=>({address:a}));
+  }
 
   // Home size — Studio, 1BR, 2 bedroom, etc
   const sizeMatch=t.match(/\b(studio|(\d+)\s*(?:br|bdr|bed(?:room)?s?))\b/i);
@@ -5414,6 +5431,15 @@ async function parsePasteToLead(){
     if(/^941\d\d$/.test(z))return 'San Francisco';
     return '';
   };
+  // Extra pick-ups / drop-offs (2026-12-05) — from the AI reader or the backup reader — become editable rows
+  // "Pick-up 2…4" / "Drop-off 2…4" (address with unit, city and ZIP in one line).
+  if(extracted){
+    const _stopTxt=o=>{if(!o)return '';if(typeof o==='string')return o.trim();
+      let a=String(o.address||'').trim();if(o.unit&&a.indexOf(o.unit)<0)a+=' #'+String(o.unit).replace(/^#/,'');
+      if(o.city&&a.toLowerCase().indexOf(String(o.city).toLowerCase())<0)a+=', '+o.city;if(o.zip&&a.indexOf(o.zip)<0)a+=' '+o.zip;return a.trim();};
+    (Array.isArray(extracted.extraPickups)?extracted.extraPickups:[]).slice(0,3).forEach((o,i)=>{const v=_stopTxt(o);if(v)extracted['extraFrom'+(i+1)]=v;});
+    (Array.isArray(extracted.extraDropoffs)?extracted.extraDropoffs:[]).slice(0,3).forEach((o,i)=>{const v=_stopTxt(o);if(v)extracted['extraTo'+(i+1)]=v;});
+  }
   if(extracted){
     if(!extracted.fromCity)extracted.fromCity=_cityFromAddr(extracted.fromAddress)||_cityFromZip(extracted.fromZip);
     if(!extracted.toCity)extracted.toCity=_cityFromAddr(extracted.toAddress)||_cityFromZip(extracted.toZip);
@@ -5433,6 +5459,8 @@ async function parsePasteToLead(){
     {key:'toAddress',label:'To',type:'text'},
     {key:'toZip',label:'To ZIP',type:'text'},
     {key:'toCity',label:'To city',type:'text'},
+    {key:'extraFrom1',label:'Pick-up 2',type:'text'},{key:'extraFrom2',label:'Pick-up 3',type:'text'},{key:'extraFrom3',label:'Pick-up 4',type:'text'},
+    {key:'extraTo1',label:'Drop-off 2',type:'text'},{key:'extraTo2',label:'Drop-off 3',type:'text'},{key:'extraTo3',label:'Drop-off 4',type:'text'},
     {key:'size',label:'Size',type:'text'},
     {key:'moveType',label:'Move type',type:'text'},
     {key:'source',label:'Source',type:'text'},
@@ -5519,6 +5547,24 @@ function applyPastedToForm(d){
   setIfEmpty('nl-from-zip',d.fromZip);
   setIfEmpty('nl-to',_withCity(d.toAddress,d.toCity));
   setIfEmpty('nl-to-zip',d.toZip);
+  // Extra pick-ups / drop-offs (2026-12-05): open another location block for each and fill its address
+  // (and ZIP, if the line has one). Skips any address already on the form.
+  {
+    const onForm=a=>{const n=x=>String(x||'').toLowerCase().replace(/\W/g,'');const all=[document.getElementById('nl-from')?.value,document.getElementById('nl-to')?.value]
+      .concat(nlExtraLoads.map(id=>document.getElementById('nl-from-extra-'+id)?.value),nlExtraUnloads.map(id=>document.getElementById('nl-to-extra-'+id)?.value));
+      return all.some(v=>v&&n(v)===n(a));};
+    const addStop=(kind,addr)=>{
+      if(!addr||onForm(addr))return;
+      const list=kind==='load'?nlExtraLoads:nlExtraUnloads;if(list.length>=3)return;
+      (kind==='load'?addLoadLocation:addUnloadLocation)();
+      const id=(kind==='load'?nlExtraLoads:nlExtraUnloads).slice(-1)[0];if(!id)return;
+      const pre=kind==='load'?'nl-from':'nl-to';
+      const a=document.getElementById(pre+'-extra-'+id);if(a)a.value=addr;
+      const zm=String(addr).match(/\b(\d{5})\b(?!.*\b\d{5}\b)/);const z=document.getElementById(pre+'-zip-extra-'+id);if(z&&zm&&!/^\d{5}\s/.test(addr.slice(zm.index)))z.value=zm[1];
+    };
+    [1,2,3].forEach(i=>addStop('load',d['extraFrom'+i]));
+    [1,2,3].forEach(i=>addStop('unload',d['extraTo'+i]));
+  }
   // The "date" field on a lead is the move date
   const dateEl=document.getElementById('nl-date');
   if(dateEl&&d.moveDate&&!dateEl.value)dateEl.value=d.moveDate;
@@ -7684,8 +7730,8 @@ function renderDashboard(){
     if(fixed)saveDB();
   }
   // Clean up draft jobs and duplicates
-  const completedJobIds=new Set((db.completedJobs||[]).map(j=>j.bookedJobId).filter(Boolean));
-  const completedNames=new Set((db.completedJobs||[]).map(j=>(j.name||'').toLowerCase().trim()).filter(Boolean));
+  const completedJobIds=new Set((db.completedJobs||[]).filter(_cjFinal).map(j=>j.bookedJobId).filter(Boolean));
+  const completedNames=new Set((db.completedJobs||[]).filter(_cjFinal).map(j=>(j.name||'').toLowerCase().trim()).filter(Boolean));
   const seen=new Set();
   let cleaned=false;
   const _committedKeys=new Set((db.bookedJobs||[]).filter(j=>!j._draft).map(j=>j.leadId+'|'+j.date+'|'+j.name));
@@ -12092,7 +12138,7 @@ function renderBooked(){
   // This is the lead-state invariant: a lead is in exactly ONE of (lead, booked, completed).
   // Using leadId as the canonical identifier means we don't depend on name/date string matching
   // which has failed historically (Austin, Susan x2). leadId is the strongest link.
-  const _completedLeadIds=new Set((db.completedJobs||[])
+  const _completedLeadIds=new Set((db.completedJobs||[]).filter(_cjFinal)
     .map(c=>c.leadId)
     .filter(Boolean));
   // Deduplicate booked jobs — same leadId should only appear once (keep non-draft, most recent)
@@ -12123,7 +12169,7 @@ function renderBooked(){
   };
   document.getElementById('booked-tbody').innerHTML=jobs.length?jobs.map(j=>`
     <tr>
-      <td class="td-name" style="cursor:pointer" onclick="viewBookedJob('${j.id}')">${j.name}${j.multiDay?` <span class="badge pill-blue" style="font-size:10px">${1+(j.extraDays||[]).length}d</span>`:''}</td>
+      <td class="td-name" style="cursor:pointer" onclick="viewBookedJob('${j.id}')">${j.name}${j.multiDay?` <span class="badge pill-blue" style="font-size:10px">${1+(j.extraDays||[]).length}d</span>`:''}${j._partDone?' <span class="badge pill-amber" style="font-size:10px" title="Some days are done and paid; the rest are still booked">Part done · rest pending</span>':''}</td>
       <td class="td-mono">${fmtDate(j.date)} ${j.time||''}</td>
       <td style="font-size:11.5px;color:var(--text2)">${j.from||'—'}</td>
       <td style="font-size:11.5px;color:var(--text2)">${j.to||'—'}</td>
@@ -12133,7 +12179,7 @@ function renderBooked(){
       <td>${jobStatusBadge(j)}</td>
       <td><div style="display:flex;gap:5px">
         <button class="btn btn-secondary btn-sm" onclick="viewBookedJob('${j.id}')">View</button>
-        <button class="btn btn-sm" style="background:var(--info-light,#e8f0fe);color:#1a56db;border-color:#a4c2f4" onclick="openComplete('${j.id}')">→ Close job</button>
+        <button class="btn btn-sm" style="background:var(--info-light,#e8f0fe);color:#1a56db;border-color:#a4c2f4" onclick="openComplete('${j.id}')">${j._partDone?'→ Finish job':'→ Close job'}</button>
         <button class="btn btn-danger btn-sm" onclick="deleteBookedJob('${j.id}')">✕</button>
       </div></td>
     </tr>`).join(''):`<tr><td colspan="9"><div class="empty-state"><div class="empty-icon">✓</div><div class="empty-title">No booked jobs</div></div></td></tr>`;
@@ -12912,6 +12958,7 @@ function _cjmdReadDayCards(){
   const c=document.getElementById('cjmd-days-container');if(!c)return [];
   return [...c.children].map(card=>({
     date:card.querySelector('.cjmd-day-date')?.value||'',
+    notDone:!!(card.querySelector('.cjmd-day-done')&&!card.querySelector('.cjmd-day-done').checked),
     type:card.querySelector('.cjmd-day-type')?.value||'Moving',
     moveSegments:_cjmdReadSegments(card,'cjmd'),
     movers:Number(card.querySelector('.cjmd-day-movers')?.value)||0,
@@ -12969,6 +13016,7 @@ function openCompleteMultiDay(jobId){
   currentCompleteJobId=jobId;
   const j=db.bookedJobs.find(x=>x.id===jobId);
   if(!j)return;
+  setTimeout(()=>{try{_cjmdPartDoneSetup(j);}catch(e){console.warn('part-done setup',e);}},0);
   // Header summary
   const _summaryEl=document.getElementById('cjmd-summary');
   if(_summaryEl){
@@ -13105,9 +13153,9 @@ function _buildCjmdDayCard(dayIndex, prefill){
   const typeSelectHtml=_CJMD_DAY_TYPES.map(t=>`<option value="${t}"${t===defType?' selected':''}>${t}</option>`).join('');
   const movSelectHtml=[0,1,2,3,4,5,6,7,8].map(n=>`<option value="${n}"${n===movers?' selected':''}>${n}</option>`).join('');
   const packSelectHtml=['<option value="0"'+(packers===0?' selected':'')+'>0</option>'].concat([1,2,3,4,5,6,7,8,9,10,11,12].map(n=>`<option value="${n}"${n===packers?' selected':''}>${n}</option>`)).join('');
-  return `<div style="padding:14px 16px;background:var(--surface2);border-radius:var(--radius);border:1px solid var(--border2);margin-bottom:12px" data-day-index="${i}">
+  return `<div style="padding:14px 16px;background:var(--surface2);border-radius:var(--radius);border:1px solid var(--border2);margin-bottom:12px${p.notDone?';opacity:.5':''}" data-day-index="${i}">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px">
-      <div style="font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px">Day ${i+1} <input type="date" class="cjmd-day-date" data-day-index="${i}" value="${/^\d{4}-\d{2}-\d{2}$/.test(dayDate)?dayDate:''}" title="This day's date" style="width:auto;font-size:12px;padding:4px 6px;font-weight:400"></div>
+      <div style="font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><label style="display:flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:var(--accent);cursor:pointer;margin:0" title="Untick a day that hasn't happened yet (e.g. the move out of storage) — it stays booked and you finish it later"><input type="checkbox" class="cjmd-day-done" data-day-index="${i}" ${p.notDone?'':'checked'} onchange="_cjmdDoneChanged()" style="width:auto;margin:0">Done</label> Day ${i+1} <input type="date" class="cjmd-day-date" data-day-index="${i}" value="${/^\d{4}-\d{2}-\d{2}$/.test(dayDate)?dayDate:''}" title="This day's date" style="width:auto;font-size:12px;padding:4px 6px;font-weight:400"></div>
       <div style="display:flex;align-items:center;gap:8px"><div style="flex:0 0 200px"><select class="cjmd-day-type" data-day-index="${i}">${typeSelectHtml}</select></div><button type="button" class="cjmd-day-remove" data-day-index="${i}" onclick="cjmdRemoveDay(${i})" title="Remove this day" style="background:transparent;border:none;color:var(--text3);cursor:pointer;font-size:18px;line-height:1;padding:4px 8px">×</button></div>
     </div>
     ${_cjmdMoveSegsBlock('cjmd',i,(Array.isArray(p.moveSegments)&&p.moveSegments.length)?p.moveSegments:[{movers:movers,hours:moveHrs,rate:moveRate}],'calcMultiDayTotal()')}
@@ -13150,6 +13198,7 @@ function cjmdRemoveDay(idx){
     if(i===idx)return;
     preserved.push({
       date:card.querySelector('.cjmd-day-date')?.value||'',
+      notDone:!!(card.querySelector('.cjmd-day-done')&&!card.querySelector('.cjmd-day-done').checked),
       type:card.querySelector('.cjmd-day-type')?.value||'Moving',
       moveSegments:_cjmdReadSegments(card,'cjmd'),
       movers:Number(card.querySelector('.cjmd-day-movers')?.value)||0,
@@ -13216,6 +13265,9 @@ function calcMultiDayTotal(){
   cards.forEach(card=>{
     const idx=card.getAttribute('data-day-index');
     if(idx===null||idx===undefined)return;
+    // A day not done yet (part-done job, 2026-12-05) isn't charged now.
+    const _dn=card.querySelector('.cjmd-day-done');
+    if(_dn&&!_dn.checked){const _se=card.querySelector('.cjmd-day-subtotal');if(_se)_se.textContent='not done yet — stays booked';return;}
     const _mhEls=[...card.querySelectorAll('.cjmd-day-move-hours')];const _mrEls=[...card.querySelectorAll('.cjmd-day-move-rate')];let _movePay=0;_mhEls.forEach((_el,_k)=>{_movePay+=(Number(_el.value)||0)*(Number(_mrEls[_k]?.value)||0);});
     const ph=Number(card.querySelector('.cjmd-day-pack-hours')?.value)||0;
     const pr=Number(card.querySelector('.cjmd-day-pack-rate')?.value)||0;
@@ -13299,6 +13351,60 @@ function calcMultiDayBalance(){
 
 // Commit: build the completedJob with days[] AND legacy fields. Push to db, remove the
 // booked job from the list, mark lead as Completed, sync, and close the modal.
+// ── Part-done jobs: helpers (2026-12-05) ──
+function _cjFinal(j){return !!j&&!j.partial;}   // a completed job that is really finished
+function _cjAggregateDays(days){
+  let mH=0,pH=0,mM=0,pM=0,mR=0,pR=0,f=0,m=0,pk=0,pm=0,nm=0,np=0;
+  (days||[]).forEach(d=>{const mh=Number(d.moveHours)||0,ph=Number(d.packHours)||0;
+    if(mh>0){mH+=mh;mM+=Number(d.movers)||0;mR+=Number(d.moveRate)||0;nm++;}
+    if(ph>0){pH+=ph;pM+=Number(d.packers)||0;pR+=Number(d.packRate)||0;np++;}
+    f+=Number(d.fuel)||0;m+=Number(d.materials)||0;pk+=Number(d.parking)||0;pm+=Number(d.packMaterials)||0;});
+  return {hours:Math.round((mH+pH)*10)/10,moveMen:String(nm?Math.round(mM/nm):''),rate:nm?Math.round(mR/nm):'',
+    packHours:Math.round(pH*10)/10,packMen:String(np?Math.round(pM/np):''),packRate:np?Math.round(pR/np):'',
+    feeMaterials:String(m||''),feePackMaterials:String(pm||''),packHoursActual:pH?Math.round(pH*100)/100:'',_packMatHealed:true,
+    feeFuel:String(f||''),feeParkingPermit:String(pk||'')};
+}
+function _cjmdDoneChanged(){
+  const c=document.getElementById('cjmd-days-container');if(!c)return;
+  const cards=[...c.children];let notDone=0;
+  cards.forEach(card=>{const cb=card.querySelector('.cjmd-day-done');const off=cb&&!cb.checked;if(off)notDone++;card.style.opacity=off?'.5':'';});
+  let n=document.getElementById('cjmd-part-note');
+  if(!n){n=document.createElement('div');n.id='cjmd-part-note';n.style.cssText='margin:0 0 12px;padding:10px 12px;border-radius:var(--radius);background:var(--amber-light);font-size:12.5px;line-height:1.5';c.parentNode.insertBefore(n,c);}
+  n.style.display=notDone?'':'none';
+  n.innerHTML=notDone?'<strong>Part done:</strong> '+(cards.length-notDone)+' of '+cards.length+' days. Only the ticked days are charged now. The unticked day'+(notDone===1?' stays':'s stay')+' booked — open this job again when '+(notDone===1?'it’s':'they’re')+' done to finish it. Enter only what was paid for this part.':'';
+  try{calcMultiDayTotal();}catch(_){}
+}
+// Close a part-done job without its remaining days (e.g. the customer cancelled the move-out).
+function finishPartialJob(cjId){
+  const cj=(db.completedJobs||[]).find(x=>x.id===cjId);if(!cj||!cj.partial)return;
+  if(!confirm('Mark '+(cj.name||'this job')+' as finished without the remaining day(s)? The booked day(s) will be removed.'))return;
+  const bj=(db.bookedJobs||[]).find(b=>b.id===cj.bookedJobId);
+  if(bj){db.bookedJobs=db.bookedJobs.filter(x=>x.id!==bj.id);
+    try{const t=JSON.parse(localStorage.getItem('movedesk_booked_tombstones')||'{}');t[bj.id]=new Date().toISOString();localStorage.setItem('movedesk_booked_tombstones',JSON.stringify(t));}catch(_){}
+    try{sbDelete('booked_jobs',bj.id);}catch(_){}}
+  // The work actually done is real, but it no longer matches the quote — keep it out of quote accuracy.
+  cj.usedForAI=!!cj._aiOnFinish;delete cj._aiOnFinish;delete cj.partial;delete cj.pendingDays;cj.excludeFromAccuracy=true;cj._localEditedAt=new Date().toISOString();
+  if(cj.leadId){const l=db.leads.find(x=>x.id===cj.leadId);if(l){l.status='Completed';l._statusChangedAt=new Date().toISOString();}}
+  if(cj.usedForAI){try{selfHealAITraining();}catch(_){}}
+  saveDB();closeModal('view');showToast('✓ '+(cj.name||'Job')+' finished');
+  try{renderBooked();renderCompleted();renderDashboard();}catch(_){}
+}
+// When finishing a part-done job, show only the days still to do, and what's already done/paid.
+function _cjmdPartDoneSetup(j){
+  const old=document.getElementById('cjmd-part-done-banner');if(old)old.remove();
+  const note=document.getElementById('cjmd-part-note');if(note)note.style.display='none';
+  const c=document.getElementById('cjmd-days-container');if(!c)return;
+  const prev=j&&j._partDone&&(db.completedJobs||[]).find(x=>x.id===j._partDone.cjId);
+  if(!prev)return;
+  const pend=new Set((prev.pendingDays||[]).map(d=>Number(d.quoteIdx)));
+  [...c.children].forEach(card=>{const idx=Number(card.getAttribute('data-day-index'));if(pend.size&&!pend.has(idx))card.remove();});
+  const b=document.createElement('div');b.id='cjmd-part-done-banner';
+  b.style.cssText='margin:0 0 12px;padding:10px 12px;border-radius:var(--radius);background:var(--accent-light);font-size:12.5px;line-height:1.5';
+  b.innerHTML='<strong>Finishing a part-done job.</strong> Already done: '+(prev.days||[]).map(d=>escHtml((d.type||'Day')+(d.date?' '+fmtDate(d.date):''))).join(', ')
+    +' — '+fmtMoney(prev.total)+' charged, '+fmtMoney(prev.paid)+' paid. Enter only this part below (and what’s paid for it); it’s added to the same job.';
+  c.parentNode.insertBefore(b,c);
+  try{calcMultiDayTotal();}catch(_){}
+}
 function confirmCompleteMultiDay(paymentState){
   clearTimeout(_cjmdDraftTimer);
   const j=db.bookedJobs.find(x=>x.id===currentCompleteJobId);
@@ -13311,9 +13417,14 @@ function confirmCompleteMultiDay(paymentState){
   let aggMoveHours=0,aggPackHours=0,aggMovers=0,aggPackers=0,aggMoveRate=0,aggPackRate=0;
   let aggFuel=0,aggMaterials=0,aggParking=0,aggPackMaterials=0;
   let nMoveDays=0,nPackDays=0;
+  const _pendingDays=[];   // part-done job (2026-12-05): days not done yet stay booked
   [...container.children].forEach(card=>{
     const idx=Number(card.getAttribute('data-day-index'));
     const type=card.querySelector('.cjmd-day-type')?.value||'Moving';
+    {const _dn=card.querySelector('.cjmd-day-done');if(_dn&&!_dn.checked){const _qd=(j.quoteDays&&j.quoteDays[idx])||{};
+      // A day with no date of its own on the quote just shows the booking date — record it as TBD instead.
+      const _cd=card.querySelector('.cjmd-day-date')?.value||'';
+      _pendingDays.push({quoteIdx:idx,date:_qd.date?_cd:(_cd&&_cd!==j.date?_cd:''),type,label:_qd.dayLabel||''});return;}}
     const moveSegments=_cjmdReadSegments(card,'cjmd');
     const movers=moveSegments[0].movers;const moveRate=moveSegments[0].rate;const moveHours=moveSegments.reduce((a,_s)=>a+_s.hours,0);const _movePayTotal=moveSegments.reduce((a,_s)=>a+_s.hours*_s.rate,0);
     const packers=Number(card.querySelector('.cjmd-day-packers')?.value)||0;
@@ -13331,6 +13442,7 @@ function confirmCompleteMultiDay(paymentState){
     if(packHours>0){aggPackHours+=packHours;aggPackers+=packers;aggPackRate+=packRate;nPackDays++;}
     aggFuel+=fuel;aggMaterials+=materials;aggParking+=parking;aggPackMaterials+=packMaterials;
   });
+  if(!days.length){showToast('Tick at least one day as done.');return;}
   // Compute total
   const total=calcMultiDayTotal();
   // Build legacy averaged fields for AI training + existing analytics
@@ -13446,10 +13558,66 @@ function confirmCompleteMultiDay(paymentState){
     completedAt:new Date().toISOString().split('T')[0]
   };
   db.completedJobs=db.completedJobs||[];
-  db.completedJobs.push(cj);
+  // ── Part-done jobs (2026-12-05) ──
+  // e.g. move into storage now, move out in two months — ONE job, ONE quote. The days done so far are
+  // completed and paid now; the rest stay on the booked job. Finishing later adds to the same record.
+  const _prevPart=j._partDone&&j._partDone.cjId?(db.completedJobs||[]).find(x=>x.id===j._partDone.cjId):null;
+  const _paidNow=Number(paid)||0;
+  let _cjRec=cj;
+  if(_prevPart||_pendingDays.length){
+    const _today=new Date().toISOString().split('T')[0];
+    const _partNo=_prevPart?((_prevPart.partsDone||1)+1):1;
+    const _payEntry=_paidNow>0?{amount:_paidNow,method:payment,notes:'Part '+_partNo+' — '+days.map(d=>(d.type||'Day')+(d.date?' '+d.date:'')).join(', '),date:_today}:null;
+    let rec;
+    if(_prevPart){
+      rec=_prevPart;
+      const allDays=(rec.days||[]).concat(days);
+      const num=v=>Number(v)||0;
+      Object.assign(rec,_cjAggregateDays(allDays),{
+        days:allDays,
+        feeCOI:String(num(rec.feeCOI)+feeCOI||''),feeInsurance:String(num(rec.feeInsurance)+feeInsurance||''),insuranceType:insuranceType||rec.insuranceType,
+        feeDump:String(num(rec.feeDump)+feeDump||''),feeDamage:String(num(rec.feeDamage)+feeDamage||''),feeYelp:String(num(rec.feeYelp)+feeYelp||''),
+        feeCC:Math.round((num(rec.feeCC)+_ccFee)*100)/100,
+        vaults:vaults||rec.vaults,miscCharges:(rec.miscCharges||[]).concat(miscCharges),
+        total:Math.round(num(rec.total)+num(total)),
+        actualTotal:Math.round(num(rec.actualTotal||rec.total)+num(cj.actualTotal||total))||null,
+        capDiscount:Math.round((num(rec.capDiscount)+num(cj.capDiscount))*100)/100,
+        paid:String(Math.round((num(rec.paid)+_paidNow)*100)/100),payment:payment||rec.payment,
+        crew:(rec.crew&&crew&&rec.crew!==crew)?rec.crew+' / '+crew:(crew||rec.crew),
+        notes:[rec.notes,notes].filter(Boolean).join('\n\n'),
+        size:ctxSize||rec.size,sqft:ctxSqft||rec.sqft,moveType:ctxMoveType||rec.moveType,packing:packing||rec.packing,
+        excludeFromAccuracy:cj.excludeFromAccuracy||rec.excludeFromAccuracy,
+        partsDone:_partNo,_localEditedAt:new Date().toISOString()
+      });
+      rec.feeLabour=Math.round(num(rec.total)-(num(rec.feeInsurance)+num(rec.feeCOI)+num(rec.feeDump)+num(rec.feeYelp)+num(rec.feeDamage)+num(rec.feeFuel)+num(rec.feeMaterials)+num(rec.feePackMaterials)+num(rec.feeParkingPermit)+num(rec.feeCC)+(rec.miscCharges||[]).reduce((a,m)=>a+num(m.amount),0)))||0;
+    } else {
+      rec=cj;rec.partsDone=1;db.completedJobs.push(rec);
+    }
+    if(_payEntry){if(!Array.isArray(rec.paymentHistory))rec.paymentHistory=[];rec.paymentHistory.push(_payEntry);}
+    if(_pendingDays.length){
+      // Still more to do — keep the booked job, record what's left.
+      rec.partial=true;rec.pendingDays=_pendingDays;
+      if(rec._aiOnFinish===undefined)rec._aiOnFinish=useForAI;else rec._aiOnFinish=useForAI||rec._aiOnFinish;
+      rec.usedForAI=false;
+      j._partDone={cjId:rec.id,at:_today};
+      delete j._completeMdDraft;j._localEditedAt=new Date().toISOString();
+      const _nd=_pendingDays.map(d=>d.date).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)).sort()[0];if(_nd)j.date=_nd;
+      saveDB();closeModal('complete-job-multiday');
+      showToast('✓ Part done — '+j.name+'. '+_pendingDays.length+' day'+(_pendingDays.length===1?'':'s')+' still booked');
+      if(typeof renderBooked==='function')renderBooked();
+      if(typeof renderCompleted==='function')renderCompleted();
+      if(typeof renderDashboard==='function')renderDashboard();
+      return;
+    }
+    // Last part done — the job is now complete; carry on exactly like a normal completion.
+    delete rec.partial;delete rec.pendingDays;rec.usedForAI=useForAI||!!rec._aiOnFinish;delete rec._aiOnFinish;rec.completedAt=_today;
+    _cjRec=rec;
+  } else {
+    db.completedJobs.push(cj);
+  }
   // Phase 2: emit training records now (one whole-job record + one per worked day).
   // selfHealAITraining builds the job record and, for multi-day jobs, the per-day records.
-  if(useForAI){try{selfHealAITraining();}catch(_){}}
+  if(_cjRec.usedForAI){try{selfHealAITraining();}catch(_){}}
   // Remove the booked job
   db.bookedJobs=db.bookedJobs.filter(x=>x.id!==j.id);
   // Tombstone + cloud-delete it so a stale cloud copy cannot resurrect it as a duplicate booked job
@@ -13467,13 +13635,13 @@ function confirmCompleteMultiDay(paymentState){
     if(l){l.status='Completed';l._statusChangedAt=new Date().toISOString();}
   }
   // upsertCustomer for the customers database
-  try{if(typeof upsertCustomer==='function')upsertCustomer(cj);}catch(_){}
+  try{if(typeof upsertCustomer==='function')upsertCustomer(_cjRec);}catch(_){}
   saveDB();
   closeModal('complete-job-multiday');
   // Offer the review ask on MULTI-DAY completion too (2026-08-19). It was hooked only to the
   // single-day path, so a multi-day job never prompted — the same duplicate-path miss that has
   // recurred through this session. Wrapped so a fault in the prompt cannot affect the completion.
-  setTimeout(()=>{try{openReviewAsk(cj.id);}catch(_){}} ,400);
+  setTimeout(()=>{try{openReviewAsk(_cjRec.id);}catch(_){}} ,400);
   showToast('✓ Multi-day job completed — '+j.name);
   if(typeof renderBooked==='function')renderBooked();
   if(typeof renderCompleted==='function')renderCompleted();
@@ -14414,7 +14582,7 @@ function deleteCompletedJob(id){
   renderCompleted();showToast('Job deleted');
   if(document.getElementById('page-dashboard').classList.contains('active'))renderDashboard();
 }
-function renderCompleted(){let jobs=db.completedJobs;if(compFilter.text)jobs=jobs.filter(j=>(j.name||'').toLowerCase().includes(compFilter.text.toLowerCase())||_notesHit(j,compFilter.text));if(compFilter.crew)jobs=jobs.filter(j=>j.crew===compFilter.crew);if(compFilter.source)jobs=jobs.filter(j=>j.source===compFilter.source);if(compFilter.paid==='paid')jobs=jobs.filter(j=>Number(j.total)===Number(j.paid));if(compFilter.paid==='owing')jobs=jobs.filter(j=>Number(j.total)>Number(j.paid));jobs=[...jobs].sort((a,b)=>((a.name||'').toLowerCase().localeCompare((b.name||'').toLowerCase()))||((b.date||'').localeCompare(a.date||'')));const tr=jobs.reduce((s,j)=>s+(Number(j.paid)||0),0);const to=jobs.reduce((s,j)=>s+Math.max(0,(Number(j.total)||0)-(Number(j.paid)||0)),0);const tsm=jobs.reduce((s,j)=>s+(Number(j.feeMaterials)||0),0);const tpm=jobs.reduce((s,j)=>s+(Number(j.feePackMaterials)||0),0);document.getElementById('completed-stats').innerHTML=`<div class="stat-card"><div class="stat-label">Jobs shown</div><div class="stat-value">${jobs.length}</div></div><div class="stat-card"><div class="stat-label">Revenue collected</div><div class="stat-value">${fmtMoney(tr)}</div></div><div class="stat-card" onclick="toggleCompletedOwing()" title="${compFilter.paid==='owing'?'Show all jobs again':'Show only jobs that still owe'}" style="cursor:pointer;${compFilter.paid==='owing'?'outline:2px solid var(--amber);':''}"><div class="stat-label">Still owing</div><div class="stat-value ${to>0?'owe-badge':''}">${fmtMoney(to)}</div><div style="font-size:11.5px;color:var(--text3);margin-top:4px">${compFilter.paid==='owing'?'Showing only jobs that owe'+((()=>{const n=jobs.filter(j=>Number(j.total)>Number(j.paid)&&!j.invoiceSentAt).length;return n?' \u00b7 <strong style="color:var(--error)">'+n+' not invoiced yet</strong>':' \u00b7 all invoiced';})())+' \u00b7 click to show all':'Click to see only the jobs that owe'}</div></div><div class="stat-card"><div class="stat-label">Standard materials</div><div class="stat-value">${fmtMoney(tsm)}</div></div><div class="stat-card"><div class="stat-label">Packing materials</div><div class="stat-value">${fmtMoney(tpm)}</div></div>`;document.getElementById('completed-tbody').innerHTML=jobs.length?jobs.map(j=>{const owed=Math.max(0,(Number(j.total)||0)-(Number(j.paid)||0));return`<tr><td class="td-name">${j.name}${j.multiDay&&j.days&&j.days.length>1?` <span class="badge pill-blue" style="font-size:10px">${j.days.length}d</span>`:''}</td><td class="td-mono">${fmtDate(j.date)}</td><td>${sourceBadge(j.source,j.sourceDetail)}</td><td>${j.crew||'—'}</td><td><span class="badge pill-gray">${j.payment||'—'}</span></td><td class="td-mono">${fmtMoney(j.total)}</td><td class="td-mono">${fmtMoney(j.paid)}</td><td>${owed>0?`<span class="badge pill-amber" style="font-size:11.5px;padding:3px 10px">Owes ${fmtMoney(owed)}</span><div style="margin-top:4px;font-size:11.5px;white-space:nowrap">🧾 Invoice: ${invoiceStatusCell(j)}${j.invoiceSentAt?'':` <button class="btn btn-secondary btn-sm" style="font-size:10.5px;padding:1px 6px" title="Sent it outside MoveDesk? Record it here" onclick="markInvoiceSentManually('${j.id}')">Mark sent</button>`}</div>`:'<span class="badge pill-green">Paid ✓</span>'}</td><td><div style="display:flex;gap:5px"><button class="btn btn-secondary btn-sm" onclick="viewCompletedJob('${j.id}')">View</button><button class="btn btn-danger btn-sm" onclick="deleteCompletedJob('${j.id}')">✕</button></div></td></tr>`;}).join(''):`<tr><td colspan="9"><div class="empty-state"><div class="empty-icon">▣</div><div class="empty-title">No completed jobs yet</div></div></td></tr>`;}
+function renderCompleted(){let jobs=db.completedJobs;if(compFilter.text)jobs=jobs.filter(j=>(j.name||'').toLowerCase().includes(compFilter.text.toLowerCase())||_notesHit(j,compFilter.text));if(compFilter.crew)jobs=jobs.filter(j=>j.crew===compFilter.crew);if(compFilter.source)jobs=jobs.filter(j=>j.source===compFilter.source);if(compFilter.paid==='paid')jobs=jobs.filter(j=>Number(j.total)===Number(j.paid));if(compFilter.paid==='owing')jobs=jobs.filter(j=>Number(j.total)>Number(j.paid));jobs=[...jobs].sort((a,b)=>((a.name||'').toLowerCase().localeCompare((b.name||'').toLowerCase()))||((b.date||'').localeCompare(a.date||'')));const tr=jobs.reduce((s,j)=>s+(Number(j.paid)||0),0);const to=jobs.reduce((s,j)=>s+Math.max(0,(Number(j.total)||0)-(Number(j.paid)||0)),0);const tsm=jobs.reduce((s,j)=>s+(Number(j.feeMaterials)||0),0);const tpm=jobs.reduce((s,j)=>s+(Number(j.feePackMaterials)||0),0);document.getElementById('completed-stats').innerHTML=`<div class="stat-card"><div class="stat-label">Jobs shown</div><div class="stat-value">${jobs.length}</div></div><div class="stat-card"><div class="stat-label">Revenue collected</div><div class="stat-value">${fmtMoney(tr)}</div></div><div class="stat-card" onclick="toggleCompletedOwing()" title="${compFilter.paid==='owing'?'Show all jobs again':'Show only jobs that still owe'}" style="cursor:pointer;${compFilter.paid==='owing'?'outline:2px solid var(--amber);':''}"><div class="stat-label">Still owing</div><div class="stat-value ${to>0?'owe-badge':''}">${fmtMoney(to)}</div><div style="font-size:11.5px;color:var(--text3);margin-top:4px">${compFilter.paid==='owing'?'Showing only jobs that owe'+((()=>{const n=jobs.filter(j=>Number(j.total)>Number(j.paid)&&!j.invoiceSentAt).length;return n?' \u00b7 <strong style="color:var(--error)">'+n+' not invoiced yet</strong>':' \u00b7 all invoiced';})())+' \u00b7 click to show all':'Click to see only the jobs that owe'}</div></div><div class="stat-card"><div class="stat-label">Standard materials</div><div class="stat-value">${fmtMoney(tsm)}</div></div><div class="stat-card"><div class="stat-label">Packing materials</div><div class="stat-value">${fmtMoney(tpm)}</div></div>`;document.getElementById('completed-tbody').innerHTML=jobs.length?jobs.map(j=>{const owed=Math.max(0,(Number(j.total)||0)-(Number(j.paid)||0));return`<tr><td class="td-name">${j.name}${j.multiDay&&j.days&&j.days.length>1?` <span class="badge pill-blue" style="font-size:10px">${j.days.length}d</span>`:''}${j.partial?` <span class="badge pill-amber" style="font-size:10px">Part done · ${(j.pendingDays||[]).length} day${(j.pendingDays||[]).length===1?'':'s'} pending</span>`:''}</td><td class="td-mono">${fmtDate(j.date)}</td><td>${sourceBadge(j.source,j.sourceDetail)}</td><td>${j.crew||'—'}</td><td><span class="badge pill-gray">${j.payment||'—'}</span></td><td class="td-mono">${fmtMoney(j.total)}</td><td class="td-mono">${fmtMoney(j.paid)}</td><td>${owed>0?`<span class="badge pill-amber" style="font-size:11.5px;padding:3px 10px">Owes ${fmtMoney(owed)}</span><div style="margin-top:4px;font-size:11.5px;white-space:nowrap">🧾 Invoice: ${invoiceStatusCell(j)}${j.invoiceSentAt?'':` <button class="btn btn-secondary btn-sm" style="font-size:10.5px;padding:1px 6px" title="Sent it outside MoveDesk? Record it here" onclick="markInvoiceSentManually('${j.id}')">Mark sent</button>`}</div>`:'<span class="badge pill-green">Paid ✓</span>'}</td><td><div style="display:flex;gap:5px"><button class="btn btn-secondary btn-sm" onclick="viewCompletedJob('${j.id}')">View</button><button class="btn btn-danger btn-sm" onclick="deleteCompletedJob('${j.id}')">✕</button></div></td></tr>`;}).join(''):`<tr><td colspan="9"><div class="empty-state"><div class="empty-icon">▣</div><div class="empty-title">No completed jobs yet</div></div></td></tr>`;}
 function filterCompleted(v){compFilter.text=v;renderCompleted();}
 function filterCompletedCrew(v){compFilter.crew=v;renderCompleted();}
 function filterCompletedSource(v){compFilter.source=v;renderCompleted();}
@@ -14528,6 +14696,18 @@ function _cjEstimatesHTML(j,quote){
   }catch(err){console.warn('Estimates vs actual failed:',err);return '';}
 }
 
+// Banner on a part-done completed job (2026-12-05).
+function _cjPartialBanner(j){
+  if(!j||!j.partial)return '';
+  const pend=(j.pendingDays||[]).map(d=>escHtml((d.label||d.type||'Day')+(d.date?' '+fmtDate(d.date):' (date TBD)'))).join(', ');
+  const bj=(db.bookedJobs||[]).find(b=>b.id===j.bookedJobId);
+  return '<div style="margin-top:14px;padding:12px 14px;background:var(--amber-light);border-radius:var(--radius);font-size:12.5px;line-height:1.5">'
+    +'<div style="font-weight:600;margin-bottom:4px">⏳ Part done — still to do: '+(pend||'remaining days')+'</div>'
+    +'<div>The amounts here are for the days done so far. Quote vs actual and AI learning wait until the whole job is finished.</div>'
+    +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'
+    +(bj?'<button class="btn btn-primary btn-sm" onclick="closeModal(\'view\');setTimeout(()=>openComplete(\''+bj.id+'\'),200)">→ Finish the remaining day'+((j.pendingDays||[]).length===1?'':'s')+'</button>':'')
+    +'<button class="btn btn-secondary btn-sm" onclick="finishPartialJob(\''+j.id+'\')">Close without the remaining days</button></div></div>';
+}
 function viewCompletedJob(id){const j=db.completedJobs.find(x=>x.id===id);if(!j)return;const owed=Math.max(0,(Number(j.total)||0)-(Number(j.paid)||0));document.getElementById('view-modal-title').textContent=j.name+' — Completed';
 document.getElementById('view-modal-status').innerHTML=owed>0?'<span class="badge pill-amber">Owes '+fmtMoney(owed)+'</span>':'<span class="badge pill-green">Paid in full ✓</span>';
 const hasExtras=j.feeMaterials||j.feeFuel||j.feeParkingPermit||j.feeCOI||j.feeInsurance||j.feeDump||j.feeDamage||j.feeYelp;
@@ -14877,6 +15057,7 @@ document.getElementById('view-modal-body').innerHTML=`
   ${j.paymentHistory&&j.paymentHistory.length?`<div style="margin-top:14px"><div style="font-size:10px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">Payment history</div><div style="display:flex;flex-direction:column;gap:6px">${j.paymentHistory.map(p=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 10px;background:var(--surface2);border-radius:var(--radius);font-size:12.5px"><div><span style="color:var(--text2)">${fmtDate(p.date)}</span>${p.method?` · <span class="badge pill-gray">${p.method}</span>`:''}</div><div style="font-weight:600;color:var(--accent)">${fmtMoney(p.amount)}</div></div>`).join('')}</div></div>`:''}
   ${feeBlock}
   ${j.notes?`<div style="margin-top:12px;padding:10px 12px;background:var(--surface2);border-radius:var(--radius)"><div style="font-size:10.5px;color:var(--text3);margin-bottom:4px">Notes</div><div class="note-display" style="font-size:12.5px">${j.notes}</div></div>`:''}
+  ${_cjPartialBanner(j)}
   ${aiBlock}
   ${quoteBlock}
   ${_cjEstimatesHTML(j,quote)}
@@ -16628,7 +16809,7 @@ function renderAnalytics(){
     // from the accuracy calculation so a known-bad quotedMin/quotedMax doesn't make a
     // perfectly-fine job look like a 300% overage. Data stays on the record so it can be
     // restored later if the original quote numbers are recovered.
-    if(j.excludeFromAccuracy)return null;
+    if(j.excludeFromAccuracy||j.partial)return null;   // part-done: compared once the whole job is done
     const found=findQuoteForCompletedJob(j);
     if(!found||!j.total)return null;
     const q=found.quote;
@@ -23856,6 +24037,7 @@ function _aiEstActual(e){
   // Linked straight to a completed job, or to a booked job that has since been completed (2026-11-24).
   const _byJob=e.completedJobId?(db.completedJobs||[]).find(c=>c.id===e.completedJobId)
     :(e.bookedJobId?(db.completedJobs||[]).find(c=>c.bookedJobId===e.bookedJobId):null);
+  if(_byJob&&_byJob.partial)return null;   // part-done job — wait for the rest
   if(_byJob)return _aiEstActualFromJob(e,_byJob);
   if(e.completedJobId||e.bookedJobId)return null;
   if(!e.leadId)return null;
@@ -23863,7 +24045,7 @@ function _aiEstActual(e){
   // The lead's completed job: the first one on/after the day the estimate was saved, else its latest.
   const mine=(db.completedJobs||[]).filter(c=>c&&c.leadId===e.leadId).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
   const cj=mine.find(c=>!c.date||String(c.date)>=after)||mine[mine.length-1];
-  if(!cj)return null;
+  if(!cj||cj.partial)return null;
   return _aiEstActualFromJob(e,cj);
 }
 // The hours on the quote you actually sent this lead (2026-11-23), so the card can compare
@@ -25705,6 +25887,16 @@ function _mLinkify(root,addrs){
   wrap('viewCustomer',id=>{const c=(db.customers||[]).find(x=>x.id===id);let h={};try{h=getCustomerHistory(id);}catch(_){}return {c,leads:h.leads,jobs:h.jobs};},['modal-customer-view']);
 })();
 
+// Part-done banner on the booked job (2026-12-05).
+(function(){const _vb=window.viewBookedJob;if(typeof _vb!=='function')return;
+  window.viewBookedJob=function(id){const r=_vb.apply(this,arguments);try{const j=(db.bookedJobs||[]).find(x=>x.id===id);const body=document.getElementById('view-modal-body');
+    const old=document.getElementById('bj-part-banner');if(old)old.remove();
+    if(j&&j._partDone&&body){const cj=(db.completedJobs||[]).find(c=>c.id===j._partDone.cjId);const d=document.createElement('div');d.id='bj-part-banner';
+      d.style.cssText='margin-bottom:12px;padding:10px 12px;background:var(--amber-light);border-radius:var(--radius);font-size:12.5px;line-height:1.5';
+      d.innerHTML='<strong>⏳ Part done.</strong> '+(cj?(cj.days||[]).map(x=>escHtml((x.type||'Day')+(x.date?' '+fmtDate(x.date):''))).join(', ')+' completed — '+fmtMoney(cj.total)+' charged, '+fmtMoney(cj.paid)+' paid. ':'')
+        +'Still to do: '+escHtml(((cj&&cj.pendingDays)||[]).map(x=>(x.label||x.type||'Day')+(x.date?' '+fmtDate(x.date):' (date TBD)')).join(', ')||'the remaining days')+'. Use <strong>→ Finish job</strong> when it’s done.';
+      body.insertBefore(d,body.firstChild);}}catch(e){console.warn('part banner',e);}return r;};
+})();
 // ── "Quote on file" on the completion forms (2026-11-24) ─────────────────────────────────────
 // When closing out a job, show straight away whether a quote went out for it: every formal quote
 // for the lead (sent date, status, crew / rate / hours / total, with a View button), a rough quote
