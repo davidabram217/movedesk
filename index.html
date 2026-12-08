@@ -5167,6 +5167,43 @@ function openPasteToLead(){
 }
 
 // Local regex-based extraction. No network needed, no API costs, instant.
+// ── Pasted-text move dates: sanity check (2026-12-08) ──────────────────────────────────────────
+// Readers were filling "random" dates: the email's own sent date ("On Dec 8, 2026 … wrote:"), times
+// and ranges read as dates ("8-9am" → Aug 9, "2-3 hours" → Feb 3), or a date with last year's year.
+// A date is kept only when the text actually mentions that day (by month name, m/d, ISO, or a
+// relative word like "next Saturday"); a past date is moved to its next future occurrence; anything
+// else is dropped so the box stays empty for you to fill.
+const _MD_MONTHS=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+function _textMentionsDate(text,iso){
+  const m=String(iso||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);if(!m)return false;
+  const mo=Number(m[2]),d=Number(m[3]),t=String(text||'').toLowerCase();
+  const mn=_MD_MONTHS[mo-1];
+  const dRe='0?'+d+'(?:st|nd|rd|th)?\\b';
+  if(new RegExp('\\b'+mn+'[a-z]*\\.?\\s+(?:the\\s+)?'+dRe).test(t))return true;          // Dec 15 / December 15th
+  if(new RegExp('\\b'+dRe+'\\s+(?:of\\s+)?'+mn).test(t))return true;                       // 15th of December
+  if(new RegExp('(?:^|[^\\d])0?'+mo+'[/.]0?'+d+'(?:[/.]\\d{2,4})?(?![\\d])').test(t))return true; // 12/15, 12.15.26
+  if(t.indexOf(iso)>=0)return true;
+  return false;
+}
+function _sanityMoveDate(iso,text){
+  if(!iso||!/^\d{4}-\d{2}-\d{2}$/.test(String(iso)))return '';
+  const t=String(text||'').toLowerCase();
+  const today=new Date();today.setHours(0,0,0,0);
+  const dt=new Date(iso+'T12:00:00');
+  const relative=/\b(today|tomorrow|tonight|this|next|coming)\s*(week(end)?|mon|tue|wed|thu|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday)?\b|\btomorrow\b/.test(t);
+  if(!_textMentionsDate(t,iso)){
+    // Only a relative phrase can justify a date the text doesn't spell out — and only a near one.
+    if(!(relative&&dt>=today&&(dt-today)/86400000<=21))return '';
+  }
+  if(dt<today){
+    // Same month/day, next time it comes round (a reader guessing last year, or "Jan 5" read in December).
+    let y=today.getFullYear();let c=new Date(y,dt.getMonth(),dt.getDate(),12);if(c<today)c=new Date(y+1,dt.getMonth(),dt.getDate(),12);
+    if((c-today)/86400000>550)return '';
+    return c.getFullYear()+'-'+String(c.getMonth()+1).padStart(2,'0')+'-'+String(c.getDate()).padStart(2,'0');
+  }
+  if((dt-today)/86400000>550)return '';
+  return iso;
+}
 function extractLeadFromText(text){
   const out={};
   if(!text||typeof text!=='string')return out;
@@ -5218,35 +5255,44 @@ function extractLeadFromText(text){
   if(allZips[0])out.fromZip=allZips[0];
   if(allZips[1])out.toZip=allZips[1];
 
-  // Move date — "May 24", "May 24 2026", "5/24/26", "5-24-2026", "next Saturday", "in 2 weeks"
-  const monthNames=['January','February','March','April','May','June','July','August','September','October','November','December'];
-  const monthIdx={};monthNames.forEach((m,i)=>{monthIdx[m.toLowerCase()]=i;monthIdx[m.toLowerCase().slice(0,3)]=i;});
-  const today=new Date();
-  // Pattern: May 24 or May 24, 2026
-  const dateNamed=t.match(/\b(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\s+(\d{1,2})(?:(?:st|nd|rd|th))?(?:,?\s+(\d{4}))?/i);
-  if(dateNamed){
-    const m=monthIdx[dateNamed[1].toLowerCase()];
-    const d=parseInt(dateNamed[2]);
-    let y=dateNamed[3]?parseInt(dateNamed[3]):today.getFullYear();
-    // If date is in the past for this year, assume next year
-    const candidate=new Date(y,m,d);
-    if(!dateNamed[3]&&candidate<today)y++;
-    out.moveDate=y+'-'+String(m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
-  } else {
-    // MM/DD/YYYY or MM/DD/YY or MM-DD-YYYY
-    const dateNum=t.match(/\b(\d{1,2})[\/-](\d{1,2})(?:[\/-](\d{2,4}))?\b/);
-    if(dateNum){
-      const m=parseInt(dateNum[1]);
-      const d=parseInt(dateNum[2]);
-      let y=dateNum[3]?parseInt(dateNum[3]):today.getFullYear();
-      if(y<100)y+=2000;
-      if(m>=1&&m<=12&&d>=1&&d<=31){
-        out.moveDate=y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
-      }
+  // Move date (rewritten 2026-12-08). Every candidate date in the text is collected — month names
+  // ("May 24", "24th of May", "May 24, 2026") and numeric dates with a slash or dot ("5/24", "5/24/26";
+  // a dash only WITH a year, so "8-9am" / "2-3 hours" are never dates) — skipping header lines that
+  // carry the email's own date ("Sent:", "Date:", "On … wrote:"). A date near "move / moving / date /
+  // need / scheduled" wins; otherwise the first one. _sanityMoveDate makes it the next future date.
+  {
+    const monthNames=['January','February','March','April','May','June','July','August','September','October','November','December'];
+    const monthIdx={};monthNames.forEach((m,i)=>{monthIdx[m.toLowerCase()]=i;monthIdx[m.toLowerCase().slice(0,3)]=i;});monthIdx['sept']=8;
+    const cands=[];let pos=0;
+    const isHeader=l=>/^\s*(sent|date|received)\s*:/i.test(l)||/\bwrote\s*:\s*$/i.test(l)||/^\s*on\s.+\bwrote\b/i.test(l)||/^\s*(from|to|cc|subject)\s*:.*@/i.test(l);
+    t.split('\n').forEach(line=>{
+      const start=pos;pos+=line.length+1;if(isHeader(line))return;
+      let m;const r1=/\b(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\.?\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?/gi;
+      while((m=r1.exec(line)))cands.push({mo:monthIdx[m[1].toLowerCase()],d:+m[2],y:m[3]?+m[3]:null,at:start+m.index,txt:line});
+      const r2=/\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\b(?:,?\s+(\d{4}))?/gi;
+      while((m=r2.exec(line)))cands.push({mo:monthIdx[m[2].toLowerCase()],d:+m[1],y:m[3]?+m[3]:null,at:start+m.index,txt:line});
+      const r3=/(?:^|[^\d$])(\d{1,2})[\/.](\d{1,2})(?:[\/.](\d{2,4}))?(?!\d|\.\d|%)/g;
+      while((m=r3.exec(line))){
+        // not a fraction / size: "1/2 of the boxes", "2 1/2 bath", "1.5 hours"
+        const after=line.slice(m.index+m[0].length,m.index+m[0].length+12),before=line.slice(Math.max(0,m.index-3),m.index+1);
+        if(/^\s*(of|a|an|bath|ba|hours?|hrs?|miles?|mi|ft|feet|lbs?|men|movers?|bed)/i.test(after)||/\d\s$/.test(before)||(!m[3]&&m[0].includes('.')))continue;
+        const y=m[3]?(+m[3]<100?2000+(+m[3]):+m[3]):null;cands.push({mo:+m[1]-1,d:+m[2],y,at:start+m.index,txt:line});}
+      const r4=/(?:^|[^\d])(\d{1,2})-(\d{1,2})-(\d{2,4})(?!\d)/g;
+      while((m=r4.exec(line))){const y=+m[3]<100?2000+(+m[3]):+m[3];cands.push({mo:+m[1]-1,d:+m[2],y,at:start+m.index,txt:line});}
+    });
+    const ok=cands.filter(c=>c.mo>=0&&c.mo<=11&&c.d>=1&&c.d<=31);
+    const near=c=>/\b(move|moving|mov(?:e|ing)\s+date|date|need|scheduled?|book|on\s+the)\b/i.test(c.txt);
+    const pick=ok.find(near)||ok[0];
+    if(pick){
+      const today=new Date();const y=pick.y||today.getFullYear();
+      const iso=y+'-'+String(pick.mo+1).padStart(2,'0')+'-'+String(pick.d).padStart(2,'0');
+      const fixed=_sanityMoveDate(iso,t);if(fixed)out.moveDate=fixed;
     }
   }
   // "next Saturday" / "this Friday" / "tomorrow"
   if(!out.moveDate){
+    const today=new Date();today.setHours(12,0,0,0);
+    const _loc=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
     const days=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
     const dayMatch=t.toLowerCase().match(/\b(?:next|this)\s+(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/);
     if(dayMatch){
@@ -5255,10 +5301,10 @@ function extractLeadFromText(text){
       let diff=target-cur;
       if(diff<=0||t.toLowerCase().includes('next '+dayMatch[1]))diff+=7;
       const d=new Date(today);d.setDate(d.getDate()+diff);
-      out.moveDate=d.toISOString().split('T')[0];
+      out.moveDate=_loc(d);
     } else if(/\btomorrow\b/i.test(t)){
       const d=new Date(today);d.setDate(d.getDate()+1);
-      out.moveDate=d.toISOString().split('T')[0];
+      out.moveDate=_loc(d);
     }
   }
 
@@ -5419,6 +5465,8 @@ async function parsePasteToLead(){
   // structured fields). This also guarantees the Notes section always shows in the review preview,
   // pre-filled with everything typed and editable before applying.
   if(extracted&&typeof extracted==='object')extracted.notes=text;
+  // Move date sanity check (2026-12-08) — the AI reader as well as the backup one.
+  if(extracted&&extracted.moveDate){const _md=_sanityMoveDate(extracted.moveDate,text);if(_md)extracted.moveDate=_md;else delete extracted.moveDate;}
 
   // City is frequently missed by the parser even when the ZIP is correct. Backfill From/To city from the
   // address string (the city usually sits just before the state/ZIP) or from a known SF ZIP, so the city
@@ -15959,6 +16007,111 @@ function calcPackMaterials(isRecalc){
 // `which` is one of: 'estimate-type', 'quote-success', 'how-booked'
 // Drilldown for the Quote-accuracy tiles: shows exactly which completed jobs fall in a bucket,
 // with each job's quoted range vs actual, so the office can verify the data behind the percentages.
+// ── Quote accuracy: Seen vs Unseen (2026-12-08) ───────────────────────────────────────────────
+// The card's numbers can be shown for all quotes, seen quotes (FaceTime / Video / Onsite) or unseen
+// quotes; a side-by-side strip at the top compares the two. Tiles and their drill-downs follow the
+// chosen view. Quotes with no estimate type recorded count as unseen.
+function _qaStats(list){
+  const n=list.length;if(!n)return null;
+  const within=list.filter(j=>j.withinRange).length,over=list.filter(j=>j.actual>j.qMax);
+  const avgOver=over.length?Math.round(over.reduce((x,j)=>x+j.pctDiff,0)/over.length):0;
+  return {n,withinPct:Math.round(within/n*100),overN:over.length,overPct:Math.round(over.length/n*100),avgOver};
+}
+function _qaSplitHTML(mode){
+  const all=window._qaAllJobs||[];
+  const S=_qaStats(all.filter(j=>j.seen)),U=_qaStats(all.filter(j=>!j.seen));
+  const noType=all.filter(j=>!j.typeSet).length;
+  const col=(lbl,st,key)=>`<div onclick="_qaRender('${key}')" title="Show only ${lbl.toLowerCase()} quotes" style="cursor:pointer;padding:8px 10px;background:var(--surface2);border-radius:var(--radius);border:2px solid ${mode===key?'var(--accent)':'transparent'}">
+      <div style="font-size:11px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.4px">${lbl} <span style="font-weight:400;color:var(--text3);text-transform:none">· ${st?st.n:0} job${st&&st.n===1?'':'s'}</span></div>
+      ${st?`<div style="font-size:12.5px;margin-top:3px"><strong style="font-size:18px">${st.withinPct}%</strong> within · <span style="color:${st.overPct?'var(--danger,#e74c3c)':'var(--text3)'}">${st.overPct}% over</span>${st.overN?` <span style="color:var(--text3);font-size:11.5px">(avg +${st.avgOver}%)</span>`:''}</div>`:'<div style="font-size:12px;color:var(--text3);margin-top:3px">none yet</div>'}
+    </div>`;
+  return `<div style="display:flex;gap:6px;margin-bottom:8px;align-items:center;flex-wrap:wrap">
+      ${['all','seen','unseen'].map(k=>`<button class="btn btn-sm ${mode===k?'btn-primary':'btn-secondary'}" onclick="_qaRender('${k}')">${k==='all'?'All':k==='seen'?'👁 Seen':'🙈 Unseen'}</button>`).join('')}
+      <span style="font-size:11px;color:var(--text3)">Seen = FaceTime, video or onsite estimate</span>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:6px">${col('👁 Seen',S,'seen')}${col('🙈 Unseen',U,'unseen')}</div>
+    ${noType?`<div style="font-size:11px;color:var(--text3);margin-bottom:12px">Unseen includes ${noType} quote${noType===1?'':'s'} with no estimate type recorded.</div>`:'<div style="margin-bottom:12px"></div>'}`;
+}
+function _qaRender(mode){
+  mode=mode||'all';window._qaMode=mode;
+  const qaEl=document.getElementById('quote-accuracy-chart');
+  const qaHead=document.getElementById('quote-accuracy-headline');
+  if(!qaEl||!qaHead)return;
+  const all=window._qaAllJobs||[];
+  const quotedJobs=mode==='seen'?all.filter(j=>j.seen):mode==='unseen'?all.filter(j=>!j.seen):all;
+  window._quoteAccuracyJobs=quotedJobs;
+  if(quotedJobs.length){
+    const withinCount=quotedJobs.filter(j=>j.withinRange).length;
+    const accuracy=Math.round(withinCount/quotedJobs.length*100);
+    const avgOver=quotedJobs.filter(j=>!j.withinRange&&j.pctDiff>0);
+    const avgOverPct=avgOver.length?Math.round(avgOver.reduce((s,j)=>s+j.pctDiff,0)/avgOver.length):0;
+    // Three-way outcome breakdown (requested 2026-07-15). Defined off the same actual vs qMin/qMax
+    // each job already carries, so these stay consistent with the "within range" score above.
+    //   • OVER   = actual cost exceeded the top of the quoted range (actual > qMax)
+    //   • WITHIN = landed inside the quoted range (qMin ≤ actual ≤ qMax) — same as withinCount
+    //   • AT/BELOW = came in at or under the TOP of the range (actual ≤ qMax); this includes the
+    //     within-range jobs plus any that beat the low end. It is the complement of OVER.
+    const _n=quotedJobs.length;
+    const overCount=quotedJobs.filter(j=>j.actual>j.qMax).length;
+    const belowCount=quotedJobs.filter(j=>j.actual<j.qMin).length;   // strictly under the low end
+    const atOrBelowCount=quotedJobs.filter(j=>j.actual<=j.qMax).length;
+    const overPct=Math.round(overCount/_n*100);
+    const withinPct=accuracy;
+    const atOrBelowPct=Math.round(atOrBelowCount/_n*100);
+    const scoreColor=accuracy>=75?'var(--accent)':accuracy>=50?'var(--amber)':'var(--danger,#e74c3c)';
+    // Stash the per-job data so the tiles can drill down into exactly which jobs are in each bucket
+    // (requested 2026-07-15 — lets the office verify the underlying data is captured correctly).
+    window._quoteAccuracyJobs=quotedJobs;
+    qaHead.textContent=`Based on ${quotedJobs.length} quoted job${quotedJobs.length===1?'':'s'}`+(mode==='seen'?' · seen':mode==='unseen'?' · unseen':'');
+    qaEl.innerHTML=_qaSplitHTML(mode)+`
+      <div style="display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:center;margin-bottom:16px">
+        <div style="text-align:center;padding:12px 20px;background:var(--surface2);border-radius:var(--radius)">
+          <div style="font-size:36px;font-weight:800;color:${scoreColor}">${accuracy}%</div>
+          <div style="font-size:11px;color:var(--text3);margin-top:2px">within quoted range</div>
+        </div>
+        <div style="font-size:12.5px;line-height:1.8">
+          <div>✓ <strong>${withinCount}</strong> of ${quotedJobs.length} jobs came in within the quoted range</div>
+          ${avgOver.length?`<div style="color:var(--amber)">⚠ ${avgOver.length} job${avgOver.length>1?'s':''} ran over by avg <strong>${avgOverPct}%</strong></div>`:'<div style="color:var(--accent)">✓ No jobs ran significantly over</div>'}
+          <div style="color:var(--text3);font-size:11.5px;margin-top:4px">Note: add-ons (insurance, dump, COI) are excluded from over/under calculation${quotedJobs.some(j=>j.paidCash)?'. Jobs paid at the cash rate are compared at their regular-rate equivalent so the accuracy reflects the quote, not the discount':''}</div>
+        </div>
+      </div>
+      <div style="font-size:11px;color:var(--text3);margin-bottom:6px">Click any tile to see exactly which jobs are counted</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:16px">
+        <div onclick="openAccuracyDrilldown('over')" title="See these jobs" style="cursor:pointer;text-align:center;padding:10px 8px;background:var(--surface2);border-radius:var(--radius);border-top:3px solid var(--danger,#e74c3c)">
+          <div style="font-size:24px;font-weight:700;color:var(--danger,#e74c3c)">${overPct}%</div>
+          <div style="font-size:11px;color:var(--text2);margin-top:2px">ran over quote</div>
+          <div style="font-size:10.5px;color:var(--text3)">${overCount} of ${_n} job${_n!==1?'s':''} →</div>
+        </div>
+        <div onclick="openAccuracyDrilldown('within')" title="See these jobs" style="cursor:pointer;text-align:center;padding:10px 8px;background:var(--surface2);border-radius:var(--radius);border-top:3px solid var(--accent)">
+          <div style="font-size:24px;font-weight:700;color:var(--accent)">${withinPct}%</div>
+          <div style="font-size:11px;color:var(--text2);margin-top:2px">within range</div>
+          <div style="font-size:10.5px;color:var(--text3)">${withinCount} of ${_n} job${_n!==1?'s':''} →</div>
+        </div>
+        <div onclick="openAccuracyDrilldown('atOrBelow')" title="See these jobs" style="cursor:pointer;text-align:center;padding:10px 8px;background:var(--surface2);border-radius:var(--radius);border-top:3px solid var(--info,#1a5276)">
+          <div style="font-size:24px;font-weight:700;color:var(--info,#1a5276)">${atOrBelowPct}%</div>
+          <div style="font-size:11px;color:var(--text2);margin-top:2px">at or below quote</div>
+          <div style="font-size:10.5px;color:var(--text3)">${atOrBelowCount} of ${_n} job${_n!==1?'s':''} →</div>
+        </div>
+      </div>
+      <div class="bar-chart">
+        ${quotedJobs.slice(-8).map(j=>{
+          const barColor=j.withinRange?'var(--accent)':j.pctDiff>0?'var(--amber)':'var(--accent)';
+          const label=j.withinRange?'✓ on target':j.pctDiff>0?'+'+j.pctDiff+'% over':'under';
+          return`<div class="bar-row">
+            <div class="bar-label" style="font-size:11.5px">${j.name.split(' ')[0]}</div>
+            <div style="flex:1;display:flex;align-items:center;gap:6px">
+              <div style="background:var(--border2);height:16px;border-radius:3px;flex:1;overflow:hidden">
+                <div style="height:100%;background:${barColor};width:${Math.min(100,Math.abs(j.pctDiff||0)+20)}%;border-radius:3px"></div>
+              </div>
+              <span style="font-size:11px;color:${barColor};font-weight:600;min-width:70px">${label}</span>
+            </div>
+          </div>`;}).join('')}
+      </div>`;
+  } else {
+    qaHead.textContent='';
+    qaEl.innerHTML=(all.length?_qaSplitHTML(mode):'')+`<div class="empty-state"><div class="empty-title">No ${mode==='all'?'quote data':mode+' quotes'} yet</div><div class="empty-sub">Complete jobs that had quotes sent will appear here</div></div>`;
+  }
+}
 function openAccuracyDrilldown(bucket){
   const jobs=window._quoteAccuracyJobs||[];
   let list,label;
@@ -15969,7 +16122,7 @@ function openAccuracyDrilldown(bucket){
   // Reattach each row to its completed-job record (by name) so the office can open & check it.
   const byName={}; (db.completedJobs||[]).forEach(cj=>{ const k=(cj.name||'').trim().toLowerCase(); (byName[k]=byName[k]||[]).push(cj); });
   list.sort((a,b)=>(a.actual-a.qMax)/a.qMax-(b.actual-b.qMax)/b.qMax); // most over → most under
-  document.getElementById('ebd-title').textContent='Quote accuracy — '+label;
+  document.getElementById('ebd-title').textContent='Quote accuracy — '+label+(window._qaMode==='seen'?' (seen quotes)':window._qaMode==='unseen'?' (unseen quotes)':'');
   document.getElementById('ebd-subtitle').textContent=list.length+' job'+(list.length===1?'':'s')+' · click a name to open the job and verify its data';
   const fmt=n=>'$'+Math.round(Number(n)||0).toLocaleString();
   document.getElementById('ebd-body').innerHTML=`
@@ -16863,82 +17016,19 @@ function renderAnalytics(){
     const qMin=_dropped?Number(_bkA.bookedQuotedMin):Number(q.totalMin);const qMax=_dropped?Number(_bkA.bookedQuotedMax):Number(q.totalMax);
     const withinRange=actual>=qMin&&actual<=qMax;
     const pctDiff=Math.round((actual-qMax)/qMax*100);
-    return{actual,actualPaid:cmp.actualPaid,paidCash:cmp.paidCash,qMin,qMax,withinRange,pctDiff,name:j.name,quoteSource:found.source};
+    // Seen vs Unseen (2026-12-08): seen = a FaceTime / Video / Onsite look before quoting. The quote's own
+    // estimate type first, then the lead's, then how the booking says it was won. A quote with no type
+    // recorded counts as Unseen — same rule the booking form uses — and is flagged so it can be checked.
+    const _lA=(q.leadId&&db.leads.find(l=>l.id===q.leadId))||(j.leadId&&db.leads.find(l=>l.id===j.leadId))||(_bkA&&db.leads.find(l=>l.id===_bkA.leadId))||null;
+    const _how=String(q.estimateType||(_lA&&_lA.estimateType)||(_lA&&_lA.bookedHow)||(_bkA&&_bkA.bookedHow)||j.bookedHow||'');
+    const seen=/facetime|video|onsite|on-site/i.test(_how);
+    const typeSet=seen||/unseen/i.test(_how);
+    return{actual,actualPaid:cmp.actualPaid,paidCash:cmp.paidCash,qMin,qMax,withinRange,pctDiff,name:j.name,quoteSource:found.source,seen,typeSet,estType:_how};
   }).filter(Boolean);
 
-  const qaEl=document.getElementById('quote-accuracy-chart');
-  const qaHead=document.getElementById('quote-accuracy-headline');
-  if(quotedJobs.length){
-    const withinCount=quotedJobs.filter(j=>j.withinRange).length;
-    const accuracy=Math.round(withinCount/quotedJobs.length*100);
-    const avgOver=quotedJobs.filter(j=>!j.withinRange&&j.pctDiff>0);
-    const avgOverPct=avgOver.length?Math.round(avgOver.reduce((s,j)=>s+j.pctDiff,0)/avgOver.length):0;
-    // Three-way outcome breakdown (requested 2026-07-15). Defined off the same actual vs qMin/qMax
-    // each job already carries, so these stay consistent with the "within range" score above.
-    //   • OVER   = actual cost exceeded the top of the quoted range (actual > qMax)
-    //   • WITHIN = landed inside the quoted range (qMin ≤ actual ≤ qMax) — same as withinCount
-    //   • AT/BELOW = came in at or under the TOP of the range (actual ≤ qMax); this includes the
-    //     within-range jobs plus any that beat the low end. It is the complement of OVER.
-    const _n=quotedJobs.length;
-    const overCount=quotedJobs.filter(j=>j.actual>j.qMax).length;
-    const belowCount=quotedJobs.filter(j=>j.actual<j.qMin).length;   // strictly under the low end
-    const atOrBelowCount=quotedJobs.filter(j=>j.actual<=j.qMax).length;
-    const overPct=Math.round(overCount/_n*100);
-    const withinPct=accuracy;
-    const atOrBelowPct=Math.round(atOrBelowCount/_n*100);
-    const scoreColor=accuracy>=75?'var(--accent)':accuracy>=50?'var(--amber)':'var(--danger,#e74c3c)';
-    // Stash the per-job data so the tiles can drill down into exactly which jobs are in each bucket
-    // (requested 2026-07-15 — lets the office verify the underlying data is captured correctly).
-    window._quoteAccuracyJobs=quotedJobs;
-    qaHead.textContent=`Based on ${quotedJobs.length} quoted jobs`;
-    qaEl.innerHTML=`
-      <div style="display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:center;margin-bottom:16px">
-        <div style="text-align:center;padding:12px 20px;background:var(--surface2);border-radius:var(--radius)">
-          <div style="font-size:36px;font-weight:800;color:${scoreColor}">${accuracy}%</div>
-          <div style="font-size:11px;color:var(--text3);margin-top:2px">within quoted range</div>
-        </div>
-        <div style="font-size:12.5px;line-height:1.8">
-          <div>✓ <strong>${withinCount}</strong> of ${quotedJobs.length} jobs came in within the quoted range</div>
-          ${avgOver.length?`<div style="color:var(--amber)">⚠ ${avgOver.length} job${avgOver.length>1?'s':''} ran over by avg <strong>${avgOverPct}%</strong></div>`:'<div style="color:var(--accent)">✓ No jobs ran significantly over</div>'}
-          <div style="color:var(--text3);font-size:11.5px;margin-top:4px">Note: add-ons (insurance, dump, COI) are excluded from over/under calculation${quotedJobs.some(j=>j.paidCash)?'. Jobs paid at the cash rate are compared at their regular-rate equivalent so the accuracy reflects the quote, not the discount':''}</div>
-        </div>
-      </div>
-      <div style="font-size:11px;color:var(--text3);margin-bottom:6px">Click any tile to see exactly which jobs are counted</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:16px">
-        <div onclick="openAccuracyDrilldown('over')" title="See these jobs" style="cursor:pointer;text-align:center;padding:10px 8px;background:var(--surface2);border-radius:var(--radius);border-top:3px solid var(--danger,#e74c3c)">
-          <div style="font-size:24px;font-weight:700;color:var(--danger,#e74c3c)">${overPct}%</div>
-          <div style="font-size:11px;color:var(--text2);margin-top:2px">ran over quote</div>
-          <div style="font-size:10.5px;color:var(--text3)">${overCount} of ${_n} job${_n!==1?'s':''} →</div>
-        </div>
-        <div onclick="openAccuracyDrilldown('within')" title="See these jobs" style="cursor:pointer;text-align:center;padding:10px 8px;background:var(--surface2);border-radius:var(--radius);border-top:3px solid var(--accent)">
-          <div style="font-size:24px;font-weight:700;color:var(--accent)">${withinPct}%</div>
-          <div style="font-size:11px;color:var(--text2);margin-top:2px">within range</div>
-          <div style="font-size:10.5px;color:var(--text3)">${withinCount} of ${_n} job${_n!==1?'s':''} →</div>
-        </div>
-        <div onclick="openAccuracyDrilldown('atOrBelow')" title="See these jobs" style="cursor:pointer;text-align:center;padding:10px 8px;background:var(--surface2);border-radius:var(--radius);border-top:3px solid var(--info,#1a5276)">
-          <div style="font-size:24px;font-weight:700;color:var(--info,#1a5276)">${atOrBelowPct}%</div>
-          <div style="font-size:11px;color:var(--text2);margin-top:2px">at or below quote</div>
-          <div style="font-size:10.5px;color:var(--text3)">${atOrBelowCount} of ${_n} job${_n!==1?'s':''} →</div>
-        </div>
-      </div>
-      <div class="bar-chart">
-        ${quotedJobs.slice(-8).map(j=>{
-          const barColor=j.withinRange?'var(--accent)':j.pctDiff>0?'var(--amber)':'var(--accent)';
-          const label=j.withinRange?'✓ on target':j.pctDiff>0?'+'+j.pctDiff+'% over':'under';
-          return`<div class="bar-row">
-            <div class="bar-label" style="font-size:11.5px">${j.name.split(' ')[0]}</div>
-            <div style="flex:1;display:flex;align-items:center;gap:6px">
-              <div style="background:var(--border2);height:16px;border-radius:3px;flex:1;overflow:hidden">
-                <div style="height:100%;background:${barColor};width:${Math.min(100,Math.abs(j.pctDiff||0)+20)}%;border-radius:3px"></div>
-              </div>
-              <span style="font-size:11px;color:${barColor};font-weight:600;min-width:70px">${label}</span>
-            </div>
-          </div>`;}).join('')}
-      </div>`;
-  } else {
-    qaHead.textContent='';
-    qaEl.innerHTML=`<div class="empty-state"><div class="empty-title">No quote data yet</div><div class="empty-sub">Complete jobs that had quotes sent will appear here</div></div>`;
-  }
+  window._qaAllJobs=quotedJobs;
+  _qaRender(window._qaMode||'all');
+
 
 
   
@@ -23980,17 +24070,51 @@ function _canonMoveTypeLabel(s){
 // their return leg is stripped too (2026-10-09 — it used to be left in, and the new quote's own
 // drive back was then added on top: two drives back). estimateFuelAndTime gives exactly that
 // return leg for an SF-to-SF job, the same figure the new quote adds once.
+// Extra pick-up / drop-off on a past job (2026-12-08 — Mellissa Williamson, Dec 7: storage → 94010 plus a
+// 2nd drop-off on Treasure Island). Its hours include the detour and the extra stop's handling, so as a
+// comparison job it made one-stop moves look longer. The 2nd stop comes from the job's own extra
+// addresses (with a zip) or, when the job doesn't carry them, from a saved AI estimate linked to it.
+let _jobStopsCache=null,_jobStopsAt=0;
+function _jobExtraStops(j){
+  if(!j)return null;
+  const z=v=>String(v||'').replace(/\D/g,'').slice(0,5);
+  const el=(j.extraLoads||[]).find(x=>x&&z(x.zip).length===5),eu=(j.extraUnloads||[]).find(x=>x&&z(x.zip).length===5);
+  if(el||eu)return {loadZip2:el?z(el.zip):'',unloadZip2:eu?z(eu.zip):'',accessLoad2:el?el.access||'':'',accessUnload2:eu?eu.access||'':''};
+  const cid=j.completedJobId||null;if(!cid)return null;
+  if(!_jobStopsCache||Date.now()-_jobStopsAt>10000){
+    _jobStopsCache={};_jobStopsAt=Date.now();
+    try{(db.settings&&Array.isArray(db.settings.aiEstimates)?db.settings.aiEstimates:[]).forEach(e=>{
+      const i=e&&e.inputs;if(!i||e.excluded||!(z(i.loadZip2).length===5||z(i.unloadZip2).length===5))return;
+      let c=e.completedJobId||null;
+      if(!c){try{const a=_aiEstActual(e);c=a&&a.cjId||null;}catch(_){}}
+      if(c&&!_jobStopsCache[c])_jobStopsCache[c]={loadZip2:z(i.loadZip2).length===5?z(i.loadZip2):'',unloadZip2:z(i.unloadZip2).length===5?z(i.unloadZip2):'',accessLoad2:i.accessLoad2||'',accessUnload2:i.accessUnload2||''};
+    });}catch(_){}
+  }
+  return _jobStopsCache[cid]||null;
+}
+function _jobRoute(j){
+  const st=_jobExtraStops(j);if(!st)return null;
+  const nf=j.fromZip?String(j.fromZip).split('.')[0]:'',nt=j.toZip?String(j.toZip).split('.')[0]:'';
+  if(!nf||!nt||typeof _aiRoute!=='function')return null;
+  try{return _aiRoute(Object.assign({loadZip:nf,unloadZip:nt},st));}catch(_){return null;}
+}
 function _jobDriveHours(j){
   const nf=j.fromZip?String(j.fromZip).split('.')[0]:'';
   const nt=j.toZip?String(j.toZip).split('.')[0]:'';
   if(!nf||!nt)return 0;
+  const r=_jobRoute(j);if(r&&r.fuel&&r.fuel.driveHours>0)return r.fuel.driveHours;   // whole route with the 2nd stop
   try{return estimateFuelAndTime(nf,nt,3,75).driveHours||0;}catch(e){return 0;}
 }
 function _jobWorkHours(j){
   const h=Number(j.actualHours)||0;
   if(!h)return 0;
   const dh=_jobDriveHours(j);           // SF: the drive back · out-of-area: the whole trip
-  return dh>0?Math.max(1,h-dh):h;
+  // …and the extra stop's own handling time, worked out the way a new quote adds it (2026-12-08)
+  let sh=0;const r=_jobRoute(j);
+  if(r&&typeof r.extraWork==='function'){const men=Math.round(Number(j.moveMen)||Number(j.movers)||3);
+    const cr={1:2.5,2:1.55,3:1.0,4:0.78,5:0.65,6:0.58,7:0.54,8:0.5};sh=r.extraWork(men,0.81*((cr[Math.min(8,Math.max(1,men))]||1)/cr[3]))||0;}
+  const strip=dh+sh;
+  return strip>0?Math.max(1,h-strip):h;
 }
 
 // Vaults on a past job, for the AI (2026-11-03). On a storage job (into or out of our warehouse) the
