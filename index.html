@@ -339,6 +339,10 @@ input[type=number]{-moz-appearance:textfield}
         <div class="card"><div class="card-header"><div class="card-title">Estimate close rates</div></div><div class="card-body" id="estimate-chart"></div></div>
       </div>
       <div class="card" style="margin-bottom:16px">
+        <div class="card-header"><div class="card-title">🏢 Internal / on-site moves</div><div style="font-size:11.5px;color:var(--text3)">Moves within the same building or home, compared with all other moves. All time.</div></div>
+        <div class="card-body" id="internal-moves-chart"></div>
+      </div>
+      <div class="card" style="margin-bottom:16px">
         <div class="card-header"><div class="card-title">Value by original source</div><div style="font-size:11.5px;color:var(--text3)">Every completed job — repeat jobs included — counted under the source that FIRST brought the customer to us. All time.</div></div>
         <div class="card-body" id="source-ltv-chart"></div>
       </div>
@@ -803,6 +807,7 @@ input[type=number]{-moz-appearance:textfield}
               <div class="form-group"><label>Unload zip code</label>
                 <input type="text" id="ai-unload-zip" placeholder="e.g. 94131" maxlength="5" oninput="saveAIQuoteDraft()">
               </div>
+              <div class="form-group full" style="margin-bottom:0"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0"><input type="checkbox" id="ai-internal" style="width:auto;margin:0" onchange="if(this.checked){const z=document.getElementById('ai-load-zip').value;document.getElementById('ai-unload-zip').value=z;}saveAIQuoteDraft()"> 🏢 Internal / on-site move only (same address)</label></div>
               <div class="form-group full" style="margin-bottom:0"><button type="button" class="btn btn-sm" id="ai-stops-toggle" onclick="_aiToggleStops(true)">+ Add a 2nd pickup / drop-off</button></div>
               <div class="form-group ai-stop2"><label>2nd pickup zip <span style="font-size:10.5px;color:var(--text3);font-weight:400">— optional</span></label>
                 <input type="text" id="ai-load-zip2" placeholder="e.g. 94110" maxlength="5" oninput="saveAIQuoteDraft()">
@@ -1228,10 +1233,11 @@ input[type=number]{-moz-appearance:textfield}
 
       <div class="loc-section-label" style="margin-top:16px">🏠 Unload location</div>
       <div class="form-grid form-grid-2">
-        <div class="form-group full"><label>Moving to CareMore Moving & Storage?</label>
+        <div class="form-group full"><label>Moving to CareMore Storage — or an internal / on-site move?</label>
           <select id="nl-storage-select" onchange="toggleCareMoreStorage(this.value)">
             <option value="no">No</option>
             <option value="yes">Yes — moving to CareMore Storage</option>
+            <option value="internal">Internal / on-site move only (same address)</option>
           </select>
           <input type="checkbox" id="nl-storage" style="display:none">
         </div>
@@ -2608,6 +2614,7 @@ input[type=number]{-moz-appearance:textfield}
       </div>
 
       
+      <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin:0 0 12px;cursor:pointer"><input type="checkbox" id="qb-internal" style="width:auto;margin:0" onchange="_qbInternalChanged()"> 🏢 Internal / on-site move only <span style="color:var(--text3)">(drop-off is the same address — set the unit / floor if it changes)</span></label>
       <div class="form-grid form-grid-2" style="margin-bottom:16px">
         <div class="form-group">
           <label>Type of move</label>
@@ -7260,7 +7267,7 @@ function openEditLead(leadId){
   });
   document.getElementById('nl-sqft').value=l.sqft||'';
   const storSel=document.getElementById('nl-storage-select');
-  if(storSel){storSel.value=l.storage?'yes':'no';}
+  if(storSel){storSel.value=l.internalMove?'internal':(l.storage?'yes':'no');}
   document.getElementById('nl-storage').checked=!!l.storage;
   document.getElementById('nl-notes').value=l.notes||'';
   document.getElementById('nl-office-notes').value=l.officeNotes||'';const rq=l.roughQuote||{};['nl-rq-movers','nl-rq-rate','nl-rq-hrs-min','nl-rq-hrs-max','nl-rq-fuel','nl-rq-materials','nl-rq-other'].forEach(id=>{const el=document.getElementById(id);if(el)el.value=rq[id.replace('nl-rq-','').replace('-','')]||rq[id.replace('nl-rq-','')]||'';});if(document.getElementById('nl-rq-movers'))document.getElementById('nl-rq-movers').value=rq.movers||'';if(document.getElementById('nl-rq-pack-mat-min'))document.getElementById('nl-rq-pack-mat-min').value=rq.packMatMin||'';if(document.getElementById('nl-rq-pack-mat-max'))document.getElementById('nl-rq-pack-mat-max').value=rq.packMatMax||'';if(document.getElementById('nl-rq-cash-rate'))document.getElementById('nl-rq-cash-rate').value=rq.cashRate||'';
@@ -7410,6 +7417,8 @@ function saveLead(opts){
       l.packing=document.getElementById('nl-packing').value;
       l.sqft=document.getElementById('nl-sqft').value;
       l.storage=(document.getElementById('nl-storage-select')&&document.getElementById('nl-storage-select').value==='yes');
+      l.internalMove=(document.getElementById('nl-storage-select')&&document.getElementById('nl-storage-select').value==='internal');
+      if(l.internalMove&&l.from){l.to=l.from;l.toZip=l.fromZip;if(Array.isArray(l.unloads)&&l.unloads[0]){l.unloads[0].address=l.from;l.unloads[0].zip=l.fromZip;}}
       // l.notes (the customer-facing legacy field) is DEPRECATED. We no longer read from nl-notes
       // (which is hidden) or write to l.notes — the office-notes-only model means there is just ONE
       // notes field per lead and it lives at l.officeNotes. Removed: l.notes=document.getElementById('nl-notes').value.trim()
@@ -7441,7 +7450,7 @@ function saveLead(opts){
       accessLoad:document.getElementById('nl-access-load').value,parkingLoad:document.getElementById('nl-parking-load').value,
       to:document.getElementById('nl-to').value.trim(),toZip:document.getElementById('nl-to-zip').value.trim(),toUnit:document.getElementById('nl-to-unit').value.trim(),toType:document.getElementById('nl-to-type').value,toFloor:document.getElementById('nl-to-floor').value.trim(),toStairs:'',toElevator:false,toLongwalk:false,toNotes:document.getElementById('nl-to-notes').value.trim(),
       accessUnload:document.getElementById('nl-access-unload').value,parkingUnload:document.getElementById('nl-parking-unload').value,
-      packing:document.getElementById('nl-packing').value,sqft:document.getElementById('nl-sqft').value,storage:(document.getElementById('nl-storage-select')&&document.getElementById('nl-storage-select').value==='yes'),
+      packing:document.getElementById('nl-packing').value,sqft:document.getElementById('nl-sqft').value,storage:(document.getElementById('nl-storage-select')&&document.getElementById('nl-storage-select').value==='yes'),internalMove:(document.getElementById('nl-storage-select')&&document.getElementById('nl-storage-select').value==='internal'),
       takenBy:document.getElementById('nl-taken-by').value,estimateType:'',estimateDate:'',estimateQuote:'',estimateNotes:'',notes:'',officeNotes:document.getElementById('nl-office-notes').value.trim(),roughQuote:{movers:document.getElementById('nl-rq-movers')?.value||'',rate:document.getElementById('nl-rq-rate')?.value||'',hrsMin:document.getElementById('nl-rq-hrs-min')?.value||'',hrsMax:document.getElementById('nl-rq-hrs-max')?.value||'',fuel:document.getElementById('nl-rq-fuel')?.value||'',materials:document.getElementById('nl-rq-materials')?.value||'',other:document.getElementById('nl-rq-other')?.value.trim()||''},
       ...getExtraLocations(),
       status:'New',createdAt:new Date().toISOString()};
@@ -8298,6 +8307,22 @@ function _packNote(src){
   return n&&String(n).trim()?' \u2014 '+String(n).trim():'';
 }
 
+// ── Internal / on-site moves (2026-12-08, Sections 1 & 3 unlocked for this) ─────────────────────
+// A move within the same building or home: the drop-off is the pick-up address (maybe another unit).
+// Recognised from the lead/quote flag, OR from a drop-off that is the same street address as the
+// pick-up, OR a drop-off typed as "Internal" / "On-site" / "Same address" (older jobs).
+function _streetKey(a){return String(a||'').split(',')[0].toLowerCase().replace(/#\s*\w+/g,'').replace(/\b(apt|unit|suite|ste|fl|floor)\b\.?\s*\w+/g,'').replace(/[^a-z0-9]/g,'');}
+function _isInternalAddr(to,from){
+  const t=String(to||'').trim();if(!t)return false;
+  if(/^(internal|on[\s-]?site)\b|\bsame address\b/i.test(t))return true;
+  const a=_streetKey(t),b=_streetKey(from);return a.length>3&&a===b;
+}
+function _isInternalJob(j){
+  if(!j)return false;if(j.internalMove)return true;
+  const l=j.leadId?(db.leads||[]).find(x=>x.id===j.leadId):null;if(l&&l.internalMove)return true;
+  return _isInternalAddr(j.to,j.from);
+}
+function _internalToText(unit){unit=String(unit||'').trim();return 'Same address — internal / on-site move'+(unit?' (to '+(/^\d/.test(unit)?'#':'')+unit+')':'');}
 function buildMoveDetailsBlock(l,bj){
   function _fmtRate(n){return Number(n||0).toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:0});}
   // Locate the most relevant quote for this lead/booking — accepted > sent > any with days
@@ -8338,7 +8363,7 @@ function buildMoveDetailsBlock(l,bj){
       s+='\nDay '+(i+1);
       if(dayDate)s+='\nWhen: '+fmtDateWithDay(dayDate)+dayArrivalLine;
       loads.filter(function(u){return u.address;}).forEach(function(u){s+='\nFrom: '+u.address+(u.unit?' #'+u.unit:'');if(u.access)s+=' · '+u.access;if(u.parking)s+=' · '+u.parking;});
-      if(hasUnloads){unloads.filter(function(u){return u.address;}).forEach(function(u){s+='\nTo: '+u.address+(u.unit?' #'+u.unit:'');if(u.access)s+=' · '+u.access;if(u.parking)s+=' · '+u.parking;});}
+      if(hasUnloads){unloads.filter(function(u){return u.address;}).forEach(function(u){s+='\nTo: '+(_isInternalAddr(u.address,(loads[0]||{}).address)?_internalToText(u.unit):u.address+(u.unit?' #'+u.unit:''));if(u.access)s+=' · '+u.access;if(u.parking)s+=' · '+u.parking;});}
       else{s+='\nTo: Load trucks only';}
       s+='\n*Customer responsible for any parking tickets should they be incurred';
       if(day.flatRate){
@@ -8414,7 +8439,7 @@ function buildMoveDetailsBlock(l,bj){
     else if(d.arrivalStart)arrivalLine=', arriving '+d.arrivalStart+(d.arrivalEnd?' – '+d.arrivalEnd:'');
     if(moveDate)s+='\nWhen: '+fmtDateWithDay(moveDate)+arrivalLine;
     loads.filter(function(u){return u.address;}).forEach(function(u,li){s+='\n'+(li===0?'From':'Pickup '+(li+1))+': '+u.address+(u.unit?' #'+u.unit:'');if(u.access)s+=' · '+u.access;if(u.parking)s+=' · '+u.parking;});
-    unloads.filter(function(u){return u.address;}).forEach(function(u,li){s+='\n'+(li===0?'To':'Drop-off '+(li+1))+': '+u.address+(u.unit?' #'+u.unit:'');if(u.access)s+=' · '+u.access;if(u.parking)s+=' · '+u.parking;});
+    unloads.filter(function(u){return u.address;}).forEach(function(u,li){s+='\n'+(li===0?'To':'Drop-off '+(li+1))+': '+(_isInternalAddr(u.address,(loads[0]||{}).address)?_internalToText(u.unit):u.address+(u.unit?' #'+u.unit:''));if(u.access)s+=' · '+u.access;if(u.parking)s+=' · '+u.parking;});
     if(d.flatRate){
       var flatPrice=Number(d.flatPrice)||0;
       var flatCash=Number(d.flatPriceCash)||0;
@@ -8466,7 +8491,7 @@ function buildMoveDetailsBlock(l,bj){
     const toAddr=l?.to||bj?.to||'';
     const toAcc=l?.accessUnload||bj?.accessUnload||'';
     const toPark=l?.parkingUnload||bj?.parkingUnload||'';
-    if(toAddr){s+='\nTo: '+toAddr;if(toAcc)s+=' · '+toAcc;if(toPark)s+=' · '+toPark;}
+    if(toAddr){s+='\nTo: '+(_isInternalAddr(toAddr,fromAddr)||(l&&l.internalMove)?_internalToText(l?.toUnit||bj?.toUnit||''):toAddr);if(toAcc)s+=' · '+toAcc;if(toPark)s+=' · '+toPark;}
     (l?.extraUnloads||bj?.extraUnloads||[]).forEach(function(ex,i){if(ex.address){s+='\nDrop-off '+(i+2)+': '+ex.address;if(ex.access)s+=' · '+ex.access;if(ex.parking)s+=' · '+ex.parking;}});
     if(bj?.rateRegular){
       // When an unload crew is billed separately, the main crew line is the LOAD half and a second
@@ -8586,7 +8611,7 @@ function openConfirmEmail(leadId,bookedJob){
       moveDetailsSection+='\nDay '+(i+1);
       if(dayDate)moveDetailsSection+='\nWhen: '+fmtDateWithDay(dayDate)+dayArrivalLine;
       loads.filter(function(u){return u.address;}).forEach(function(u){moveDetailsSection+='\nFrom: '+u.address+(u.unit?' #'+u.unit:'');});
-      if(hasUnloads){unloads.filter(function(u){return u.address;}).forEach(function(u){moveDetailsSection+='\nTo: '+u.address+(u.unit?' #'+u.unit:'');});}
+      if(hasUnloads){unloads.filter(function(u){return u.address;}).forEach(function(u){moveDetailsSection+='\nTo: '+(_isInternalAddr(u.address,(loads[0]||{}).address)?_internalToText(u.unit):u.address+(u.unit?' #'+u.unit:''));});}
       else{moveDetailsSection+='\nTo: Load trucks only';}
       // Parking-ticket line removed from each day (2026-12-04, Section 3 unlock) — it is printed once,
       // near the bottom after the costs, by the closing lines of the email.
@@ -8685,7 +8710,7 @@ function openConfirmEmail(leadId,bookedJob){
     }
     if(moveDate)moveDetailsSection+='\nWhen: '+fmtDateWithDay(moveDate)+arrivalLine;
     loads.filter(function(u){return u.address;}).forEach(function(u,li){moveDetailsSection+='\n'+(li===0?'From':'Pickup '+(li+1))+': '+u.address+(u.unit?' #'+u.unit:'');if(u.access)moveDetailsSection+=' · '+u.access;if(u.parking)moveDetailsSection+=' · '+u.parking;});
-    unloads.filter(function(u){return u.address;}).forEach(function(u,li){moveDetailsSection+='\n'+(li===0?'To':'Drop-off '+(li+1))+': '+u.address+(u.unit?' #'+u.unit:'');if(u.access)moveDetailsSection+=' · '+u.access;if(u.parking)moveDetailsSection+=' · '+u.parking;});
+    unloads.filter(function(u){return u.address;}).forEach(function(u,li){moveDetailsSection+='\n'+(li===0?'To':'Drop-off '+(li+1))+': '+(_isInternalAddr(u.address,(loads[0]||{}).address)?_internalToText(u.unit):u.address+(u.unit?' #'+u.unit:''));if(u.access)moveDetailsSection+=' · '+u.access;if(u.parking)moveDetailsSection+=' · '+u.parking;});
     moveDetailsSection+='\n';
     if(d.flatRate){
       // Flat-rate single day — booking form doesn't override flat-rate amounts (no field for it)
@@ -10925,7 +10950,7 @@ function buildCrewCoverSheet(j,l){
   if(j.date)put('WHEN: '+_csDate(j.date)+(n(j.time)?', arriving between '+n(j.time):''));
   if(n(j.from))put('FROM: '+n(j.from));
   (j.extraLoads||[]).forEach((x,i)=>{if(n(x.address))put('PICKUP '+(i+2)+': '+n(x.address));});
-  if(n(j.to))put('TO: '+n(j.to));
+  if(n(j.to))put('TO: '+(_isInternalJob(j)?_internalToText(j.toUnit).toUpperCase():n(j.to)));
   (j.extraUnloads||[]).forEach((x,i)=>{if(n(x.address))put('DROP '+(i+2)+': '+n(x.address));});
   gap();
 
@@ -11062,7 +11087,7 @@ function buildCrewCoverSheetDay(j,day,dayNum,totalDays,l){
     put('LOAD TRUCKS ONLY \u2014 NO DELIVERY THIS DAY');
   }else{
     _unloads.forEach((x,i)=>{
-      put((i===0?'TO: ':'DROP '+(i+1)+': ')+(n(x.address)||'TBD'));
+      put((i===0?'TO: ':'DROP '+(i+1)+': ')+((n(x.address)&&_isInternalAddr(x.address,(_loads[0]||{}).address))?_internalToText(x.unit).toUpperCase():(n(x.address)||'TBD')));
       if(n(x.parking))put('PARKING: '+n(x.parking));
       if(n(x.access))put('ACCESS: '+n(x.access));
     });
@@ -12272,7 +12297,7 @@ calLines.push(`From: ${j.from||'TBD'}${j.fromZip?' '+j.fromZip:''}`);
 if(j.accessLoad)calLines.push(`   Access: ${j.accessLoad}`);
 if(j.parkingLoad)calLines.push(`   Parking: ${j.parkingLoad}`);
 (j.extraLoads||[]).forEach((ex,i)=>{if(ex.address){calLines.push(`Pickup ${i+2}: ${ex.address}`);if(ex.access)calLines.push(`   Access: ${ex.access}`);if(ex.parking)calLines.push(`   Parking: ${ex.parking}`);}});
-calLines.push(`To: ${j.to||'TBD'}${j.toZip?' '+j.toZip:''}`);
+calLines.push(_isInternalJob(j)?'To: '+_internalToText(j.toUnit):`To: ${j.to||'TBD'}${j.toZip?' '+j.toZip:''}`);
 if(j.accessUnload)calLines.push(`   Access: ${j.accessUnload}`);
 if(j.parkingUnload)calLines.push(`   Parking: ${j.parkingUnload}`);
 (j.extraUnloads||[]).forEach((ex,i)=>{if(ex.address){calLines.push(`Drop-off ${i+2}: ${ex.address}`);if(ex.access)calLines.push(`   Access: ${ex.access}`);if(ex.parking)calLines.push(`   Parking: ${ex.parking}`);}});
@@ -16205,9 +16230,25 @@ function renderSourceLtv(){
       return main+sub;}).join('')
     +'</tbody></table></div><div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.5">"Came back" = customers with more than one completed job. Revenue is the total charged on their completed jobs. Each job still keeps its own source in the other charts — a return job shows there as Repeat customer.</div>';
 }
+function renderInternalMoves(){
+  const el=document.getElementById('internal-moves-chart');if(!el)return;
+  const jobs=(db.completedJobs||[]).filter(j=>j&&!j.partial&&Number(j.total)>0);
+  const grp=[['Internal / on-site',jobs.filter(_isInternalJob)],['All other moves',jobs.filter(j=>!_isInternalJob(j))]];
+  const acc=(window._quoteAccuracyJobs||[]);
+  const row=([label,list])=>{
+    const n=list.length;if(!n)return '<tr><td style="padding:6px 8px">'+label+'</td><td colspan="4" style="padding:6px 8px;color:var(--text3)">none yet</td></tr>';
+    const hrs=list.map(j=>Number(j.hours)||0).filter(h=>h>0);const avgH=hrs.length?Math.round(hrs.reduce((a,b)=>a+b,0)/hrs.length*10)/10:null;
+    const avgT=list.reduce((a,j)=>a+(Number(j.total)||0),0)/n;
+    const names=new Set(list.map(j=>j.name));const a=acc.filter(x=>names.has(x.name));const within=a.length?Math.round(a.filter(x=>x.withinRange).length/a.length*100):null;
+    return '<tr><td style="padding:6px 8px;font-weight:600">'+label+'</td><td style="padding:6px 8px;text-align:right">'+n+'</td><td style="padding:6px 8px;text-align:right">'+(avgH!=null?avgH+' hrs':'—')+'</td><td style="padding:6px 8px;text-align:right">'+fmtMoney(avgT)+'</td><td style="padding:6px 8px;text-align:right">'+(within!=null?within+'% <span style="color:var(--text3)">('+a.length+')</span>':'—')+'</td></tr>';
+  };
+  const th='padding:6px 8px;font-size:10.5px;color:var(--text3);font-weight:500;border-bottom:1px solid var(--border);text-align:right';
+  el.innerHTML='<table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead><tr><th style="'+th+';text-align:left">Moves</th><th style="'+th+'">Jobs</th><th style="'+th+'">Avg hours</th><th style="'+th+'">Avg charged</th><th style="'+th+'">Within quote</th></tr></thead><tbody>'
+    +grp.map(row).join('')+'</tbody></table><div style="font-size:11px;color:var(--text3);margin-top:8px">A job counts as internal when it was marked "Internal / on-site", or its drop-off is the same street address as the pick-up, or the drop-off was typed as "Internal".</div>';
+}
 function renderAnalytics(){
   try{_migrateDnbReasons();}catch(_){}
-  try{setTimeout(renderSourceLtv,0);}catch(_){}
+  try{setTimeout(renderSourceLtv,0);setTimeout(renderInternalMoves,0);}catch(_){}
   // Refresh staff filter from current settings (db.settings.crew may have loaded since page init)
   staffFilter=_getStaffFilter();
   // Populate year selector
@@ -19191,6 +19232,7 @@ function openQuoteBuilder(leadId){
   const _qbOn=document.getElementById('qb-office-notes');if(_qbOn)_qbOn.value=l?.officeNotes||'';
   const _qbCr=document.getElementById('qb-cash-rate');if(_qbCr)_qbCr.value='';
   const _qbEt=document.getElementById('qb-estimate-type');if(_qbEt)_qbEt.value=l?.estimateType||'';
+  {const _qi=document.getElementById('qb-internal');if(_qi)_qi.checked=!!(l&&l.internalMove);}
   setJobType('single');
   _renderPriorSentBanner(leadId,null);
   openModal('quote-builder');
@@ -19274,7 +19316,8 @@ function loadQuoteIntoBuilder(q){
   // here — a stale quote synced in from the cloud could carry old/wrong content. The lead
   // is the master; the quote's denormalized copy is for downstream consumers only.
   const onEl=document.getElementById('qb-office-notes');if(onEl)onEl.value=l?.officeNotes||'';
-  const evEl=document.getElementById('qb-estimated-vaults');if(evEl)evEl.value=q.estimatedVaults||'';const crEl=document.getElementById('qb-cash-rate');if(crEl)crEl.value=q.cashRate||'';
+  const evEl=document.getElementById('qb-estimated-vaults');if(evEl)evEl.value=q.estimatedVaults||'';
+  {const _qi=document.getElementById('qb-internal');if(_qi)_qi.checked=!!(q.internalMove||(l&&l.internalMove));}const crEl=document.getElementById('qb-cash-rate');if(crEl)crEl.value=q.cashRate||'';
   setJobType(qbJobType);
 }
 
@@ -19659,6 +19702,18 @@ function _applyQbPaste(q){
   return filled;
 }
 
+// Quote Builder "Internal / on-site move only" (2026-12-08): every day's first drop-off becomes that day's
+// first pick-up address (unit / floor / access kept editable).
+function _qbInternalChanged(){
+  const on=!!(document.getElementById('qb-internal')||{}).checked;
+  if(on)(qbDays||[]).forEach(d=>{
+    const ld=(Array.isArray(d.loads)&&d.loads[0])||{address:d.from};
+    if(Array.isArray(d.unloads)){if(!d.unloads[0])d.unloads[0]={};d.unloads[0].address=ld.address||d.from||'';}
+    d.to=ld.address||d.from||'';
+  });
+  try{renderQbDays();}catch(_){}
+  try{qbAutoSave();}catch(_){}
+}
 function renderQbDays(){
   const isMulti=qbJobType==='multi';
 
@@ -20350,6 +20405,7 @@ function saveQuote(status,opts){
       return _qbOn;
     })(),estimatedVaults:document.getElementById('qb-estimated-vaults')?.value||'',cashRate:document.getElementById('qb-cash-rate')?.value||'',
     sentBy:document.getElementById('qb-sent-by')?.value||'',estimateType:document.getElementById('qb-estimate-type')?.value||'',
+    internalMove:!!(document.getElementById('qb-internal')||{}).checked,
     totalMin:t.totalMin,totalMax:t.totalMax,
     cashTotalMin:t.cashTotalMin||null,cashTotalMax:t.cashTotalMax||null,
     status:status||'draft',
@@ -23949,6 +24005,8 @@ function similarity(job,inputs){
     const ratio=Math.max(_jc,_ic)/Math.min(_jc,_ic);
     score+=Math.max(0,30-(ratio-1)*30);
   }
+  // Internal / on-site moves (2026-12-08) are compared with internal moves — no truck run between stops.
+  if(inputs.internal!==undefined){const ji=_isInternalAddr(job.to,job.from)||!!job.internalMove;if(inputs.internal&&ji)score+=15;else if(inputs.internal!==ji)score-=10;}
   // Access at each end — third priority. Up to 13 pts per end.
   const _ad=(x,y)=>(_accessUnknown(x)||_accessUnknown(y))?0:Math.abs(accessScore(x)-accessScore(y));
   const loadDiff=_ad(job.accessLoad,inputs.accessLoad);
@@ -24189,7 +24247,7 @@ function saveAIEstimate(){
   const now=new Date().toISOString();
   const i=E.inputs||{};
   const rec={id:uid(),savedAt:now,_editedAt:now,leadId:lead?lead.id:null,leadName:who,bookedJobId:bj?bj.id:null,completedJobId:cj?cj.id:null,lookingBack:!!cj,heldOut:!!(cj&&_aiHoldOut&&_aiHoldOut.has(cj.id)),
-    inputs:{size:i.size,vaults:i.vaults,sqft:i.sqft,moveType:i.moveType,packing:i.packing,accessLoad:i.accessLoad,accessUnload:i.accessUnload,loadZip:i.loadZip,unloadZip:i.unloadZip,loadZip2:i.loadZip2||'',unloadZip2:i.unloadZip2||'',accessLoad2:i.accessLoad2||'',accessUnload2:i.accessUnload2||'',containerSize:i.containerSize},
+    inputs:{size:i.size,vaults:i.vaults,sqft:i.sqft,moveType:i.moveType,packing:i.packing,accessLoad:i.accessLoad,accessUnload:i.accessUnload,internal:!!i.internal,loadZip:i.loadZip,unloadZip:i.unloadZip,loadZip2:i.loadZip2||'',unloadZip2:i.unloadZip2||'',accessLoad2:i.accessLoad2||'',accessUnload2:i.accessUnload2||'',containerSize:i.containerSize},
     men:E.men,rate:E.rate,low:E.low,high:E.high,estDays:E.estDays,totalMin:E.totalMin,totalMax:E.totalMax,
     rawMid:E.rawMid,drive:E.drive,calib:E.calib,split:E.split,packDays:E.packDays,packMaterials:Number(E.packMaterials)||0,pack:E.split&&window._aiLastPack?{...window._aiLastPack}:null,usedVideo:E.usedVideo,videoVaults:E.videoVaults,curated:E.curated,actualHours:null};
   if(cj&&_aiEstList().some(x=>x.completedJobId===cj.id)&&!confirm(who+' already has a saved estimate. Save this one too?'))return;
@@ -24950,8 +25008,10 @@ function generateAIQuote(isRecalc){
     accessUnload2:(document.getElementById('ai-access-unload2')||{}).value||'',
     rate:parseFloat(document.getElementById('ai-rate').value)||75,
     men:parseInt(document.getElementById('ai-men').value)||null,
-    notes:(document.getElementById('ai-notes').value||'').trim()
+    notes:(document.getElementById('ai-notes').value||'').trim(),
+    internal:!!(document.getElementById('ai-internal')||{}).checked
   };
+  if(inputs.internal&&inputs.loadZip)inputs.unloadZip=inputs.loadZip;   // same address — no drive between stops
 
   if(!inputs.size&&!inputs.vaults){
     showToast('Please enter at least home size or number of vaults');return;
@@ -25501,6 +25561,15 @@ let nlExtraUnloads=[];
 
 function toggleCareMoreStorage(val){
   document.getElementById('nl-storage').checked=val==='yes';
+  if(val==='internal'){
+    // Internal / on-site move (2026-12-08): the drop-off is the pick-up address. Unit / floor stay
+    // editable for "Apt 2B → Apt 5C" moves.
+    const g=id=>document.getElementById(id);
+    g('nl-to').value=g('nl-from').value;g('nl-to-zip').value=g('nl-from-zip').value;
+    if(g('nl-to-type')&&g('nl-from-type'))g('nl-to-type').value=g('nl-from-type').value;
+    if(!g('nl-to-notes').value)g('nl-to-notes').value='Internal / on-site move';
+    return;
+  }
   if(val==='yes'){
     document.getElementById('nl-to').value='925 Palou Ave, San Francisco CA';
     document.getElementById('nl-to-zip').value='94124';
