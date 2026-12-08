@@ -10938,7 +10938,7 @@ function buildCrewCoverSheet(j,l){
     :(j.movers?j.movers+' men':''))+_cnote;   // no "? men" line when movers are deliberately not set (2026-11-30)
   const _sentBlk=n(j._sentDetailsBlock);
   if(_sentBlk){
-    put('AS SENT TO CUSTOMER');
+    // (2026-12-08, owner) no "as sent to customer" heading — the details follow straight on.
     _sentBlk.split('\n').forEach(x=>put(x.replace(/\s+$/,'')));
     // Flat-rate emails don't say how many movers are coming — the crew still needs to know.
     if(!/\b(movers?|men)\b/i.test(_sentBlk)&&(j.movers||j.crewLoad)){
@@ -11058,7 +11058,7 @@ function buildCrewCoverSheetDay(j,day,dayNum,totalDays,l){
     if(_lp.length)put('LOAD: '+_lp.join(' / '));
     if(_up.length)put('UNLOAD: '+_up.join(' / '));
     if(_lp.length||_up.length)gap();
-    put('AS SENT TO CUSTOMER — ALL DAYS');
+    // (2026-12-08, owner) no "as sent to customer" heading — the details follow straight on.
     _sentAll.split('\n').forEach(x=>put(x.replace(/\s+$/,'')));
     // Flat-rate wording doesn't say how many movers — add this day's crew so the crew knows.
     if(!/\b(movers?|men)\b/i.test(_sentAll)&&(D.crew||j.movers))put('THIS DAY: '+(D.crew||j.movers)+' men');
@@ -25995,12 +25995,23 @@ function _cjQuoteOnFileHTML(j){
     +[qi.quotedCrew?qi.quotedCrew+' movers':'',qi.quotedRate?'$'+qi.quotedRate+'/hr':'',qi.quotedHoursMin?qi.quotedHoursMin+(qi.quotedHoursMax&&qi.quotedHoursMax!==qi.quotedHoursMin?'–'+qi.quotedHoursMax:'')+' hrs':'',
       (qi.quotedMin||qi.quotedMax)?money(qi.quotedMin||qi.quotedMax)+(qi.quotedMax&&qi.quotedMax!==qi.quotedMin?'–'+money(qi.quotedMax):''):''].filter(Boolean).join(' · ')+'</div>':'';
   const _vid=lead&&lead.videoAnalysis;
+  // AI estimates linked to this job or its lead (2026-12-08) — shown next to the formal quote(s).
+  const _ais=(typeof _aiEstList==='function'?_aiEstList():[]).filter(e=>e&&!e.completedJobId&&(e.bookedJobId===j.id||(lead&&e.leadId===lead.id)))
+    .sort((a,b)=>String(b.savedAt||'').localeCompare(String(a.savedAt||'')));
+  const _aiRows=_ais.map(e=>{
+    const parts=[(e.men?e.men+' movers':''),((e.low||e.high)?e.low+'–'+e.high+' hrs'+(e.split?' move day':''):''),
+      (e.pack?'+ pack day '+e.pack.dayLo+'–'+e.pack.dayHi+' hrs'+(e.pack.packers?' ('+e.pack.packers+' packers)':''):''),
+      ((e.totalMin||e.totalMax)?money(e.totalMin)+'–'+money(e.totalMax):''),(e.inputs&&e.inputs.internal?'internal / on-site':''),(e.usedVideo?'📹 video':'')].filter(Boolean).join(' · ');
+    return '<div style="padding:5px 0;border-top:1px solid var(--border2)"><span class="badge pill-purple">🤖 AI estimate</span> <span style="color:var(--text2)">saved '+esc(fmtDate(String(e.savedAt||'').slice(0,10)))+'</span><div style="font-size:12px">'+esc(parts||'—')+'</div></div>';}).join('');
+  if(_ais.length&&!qs.length&&!(rough||textSent)){head='🤖 AI estimate only';}
+  else if(_ais.length)head+=' · 🤖 '+_ais.length+' AI estimate'+(_ais.length>1?'s':'');
   return '<div style="background:'+tone+';border-radius:var(--radius);padding:10px 12px;margin-bottom:14px;font-size:12.5px">'
     +'<div style="font-weight:600">'+head+'</div>'+sum
     +(_vid&&_vid.vaults?'<div style="font-size:12px;margin-top:3px">📹 The video counted ~'+esc(_vid.vaults)+' vaults — <strong>please enter the real vault count below</strong> so the AI can check its video counts.</div>':'')
     +(textSent&&qs.length?'<div style="font-size:12px;margin-top:3px">💬 Also marked as quote sent by text</div>':'')
     +(!lead?'<div style="font-size:12px;margin-top:3px;color:var(--text2)">This job isn’t linked to a lead, so quotes can’t be looked up.</div>':'')
-    +rows+'</div>';
+    +rows+_aiRows
+    +(_ais.length?'<div style="font-size:11px;color:var(--text3);margin-top:4px">The AI estimate is compared with this job automatically once it’s completed (🎯 AI accuracy).</div>':'')+'</div>';
 }
 (function(){
   const fill=(id,jobId)=>{try{const el=document.getElementById(id);const j=(db.bookedJobs||[]).find(x=>x.id===jobId);if(el)el.innerHTML=j?_cjQuoteOnFileHTML(j):'';}catch(e){console.warn('quote on file',e);}};
