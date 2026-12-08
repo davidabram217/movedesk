@@ -19744,7 +19744,10 @@ function renderQbDays(){
     </div>`;
   }
 
-  document.getElementById('qb-days').innerHTML=qbDays.map((d,i)=>{
+  // Single day chosen but the quote still holds more than one day (e.g. "New from this" on a multi-day
+  // quote, 2026-12-08): say so, and let each day be removed so the right one can be kept.
+  const _extraDaysNote=(!isMulti&&qbDays.length>1)?`<div style="margin-bottom:14px;padding:10px 12px;background:var(--amber-light);border-radius:var(--radius);font-size:12.5px;line-height:1.5"><strong>⚠ This is set to Single day but still has ${qbDays.length} days.</strong> Click <strong>✕ Remove this day</strong> on the day(s) you don't need — the quote only counts as single-day once one day is left.</div>`:'';
+  document.getElementById('qb-days').innerHTML=_extraDaysNote+qbDays.map((d,i)=>{
     // Normalise locations — convert primary from/to fields into unified location objects
     if(!d.locations){
       d.loads=[{address:d.from||'',unit:d.fromUnit||'',floor:d.fromFloor||'',access:d.fromAccess||'',locType:d.fromType||'',parking:d.fromParking||''},...(d.extraLoads||[]).map(ex=>({address:ex.address||'',unit:ex.unit||'',floor:ex.floor||'',access:ex.access||'',locType:'',parking:ex.parking||''}))];
@@ -19761,7 +19764,7 @@ function renderQbDays(){
           <div style="font-size:15px;font-weight:700;color:${isMulti?'#fff':'var(--text2)'}">📅 ${dayLabel}</div>
           ${d.date?`<div style="font-size:12.5px;color:${isMulti?'rgba(255,255,255,.8)':'var(--text3)'}">${d.date==='TBD'?'TBD':new Date(d.date+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})}</div>`:''}
         </div>
-        ${isMulti&&qbDays.length>1?`<button class="btn btn-sm" style="background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.3);font-size:11px" onclick="removeQuoteDay('${d.id}')">✕ Remove</button>`:''}
+        ${isMulti&&qbDays.length>1?`<button class="btn btn-sm" style="background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.3);font-size:11px" onclick="removeQuoteDay('${d.id}')">✕ Remove</button>`:''}${!isMulti&&qbDays.length>1?`<button class="btn btn-danger btn-sm" style="font-size:11px" onclick="removeQuoteDay('${d.id}')">✕ Remove this day</button>`:''}
       </div>
 
       <div style="padding:14px">
