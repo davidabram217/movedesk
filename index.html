@@ -5622,7 +5622,10 @@ function applyPastedToForm(d){
   }
   // The "date" field on a lead is the move date
   const dateEl=document.getElementById('nl-date');
-  if(dateEl&&d.moveDate&&!dateEl.value)dateEl.value=d.moveDate;
+  // 2026-12-09 (Arlie: "December 18" came in as the 16th): a new lead's date box starts at today + 7 days, so
+  // it was never empty and the pasted date was skipped — every paste kept "a week from today". That
+  // placeholder now gives way to the pasted date; a date you picked or typed yourself is still kept.
+  if(dateEl&&d.moveDate&&!dateEl.disabled&&(!dateEl.value||(dateEl.dataset.autoDefault&&dateEl.value===dateEl.dataset.autoDefault)))dateEl.value=d.moveDate;
   setSelectIfEmpty('nl-size',d.size);
   setSelectIfEmpty('nl-move-type',d.moveType);
   setSelectIfEmpty('nl-source',d.source);
@@ -6901,7 +6904,7 @@ function _nlVaults(mt){if(!/storage/i.test(String(mt||'')))return '';const v=Num
 function resetNewLeadForm(){try{setTimeout(()=>_syncContainerField('nl',''),0);}catch(_){}{const _nv=document.getElementById('nl-vaults');if(_nv)_nv.value='';}editingLeadId=null;document.querySelector('#modal-new-lead .modal-title').textContent='New lead intake';const _slBtn=document.querySelector('#modal-new-lead .btn-primary');if(_slBtn)_slBtn.textContent='Save lead';const _backBtn2=document.getElementById('nl-go-back-btn');if(_backBtn2)_backBtn2.style.display='none';const _savedInd2=document.getElementById('nl-saved-indicator');if(_savedInd2)_savedInd2.style.display='none';['nl-name','nl-phone','nl-email','nl-from','nl-from-zip','nl-from-unit','nl-from-floor','nl-from-notes','nl-to','nl-to-zip','nl-to-unit','nl-to-floor','nl-to-notes','nl-notes','nl-office-notes','nl-sqft','nl-source-other','nl-source-detail'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});['nl-source','nl-size','nl-move-type','nl-packing','nl-access-load','nl-access-unload','nl-parking-load','nl-parking-unload','nl-from-type','nl-to-type'].forEach(id=>{const el=document.getElementById(id);if(el)el.selectedIndex=0;});['nl-storage'].forEach(id=>{const el=document.getElementById(id);if(el)el.checked=false;});const storSel=document.getElementById('nl-storage-select');if(storSel)storSel.value='no';const og=document.getElementById('nl-source-other-group');if(og)og.style.display='none';const dg=document.getElementById('nl-source-detail-group');if(dg)dg.style.display='none';resetExtraLocations();const rcp=document.getElementById('nl-repeat-customer-panel');if(rcp)rcp.style.display='none';['nl-rq-rate','nl-rq-hrs-min','nl-rq-hrs-max','nl-rq-fuel','nl-rq-materials','nl-rq-pack-mat-min','nl-rq-pack-mat-max','nl-rq-other'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});const rqm=document.getElementById('nl-rq-movers');if(rqm)rqm.selectedIndex=0;
 const rqcb=document.getElementById('nl-include-rq');if(rqcb)rqcb.checked=false;
 const rqf=document.getElementById('nl-rq-fields');if(rqf)rqf.style.display='none';
-  const d=new Date();d.setDate(d.getDate()+7);const _tbR=document.getElementById('nl-date-tbd');if(_tbR)_tbR.checked=false;nlToggleDateTBD();document.getElementById('nl-date').value=d.toISOString().split('T')[0];populateStaffSelect('nl-taken-by','');}
+  const d=new Date();d.setDate(d.getDate()+7);const _tbR=document.getElementById('nl-date-tbd');if(_tbR)_tbR.checked=false;nlToggleDateTBD();document.getElementById('nl-date').value=d.toISOString().split('T')[0];document.getElementById('nl-date').dataset.autoDefault=document.getElementById('nl-date').value;populateStaffSelect('nl-taken-by','');}
 function nlToggleDateTBD(){
   const cb=document.getElementById('nl-date-tbd');
   const dEl=document.getElementById('nl-date');
@@ -7276,7 +7279,7 @@ function openEditLead(leadId){
   document.getElementById('nl-source').value=l.source||'';
   document.getElementById('nl-source-detail').value=l.sourceDetail||l.sourceOther||l.sourceCompany||'';
   toggleSourceDetail();
-  document.getElementById('nl-date').value=(l.date==='TBD')?'':(l.date||'');
+  document.getElementById('nl-date').value=(l.date==='TBD')?'':(l.date||'');document.getElementById('nl-date').dataset.autoDefault='';
   {const _tb=document.getElementById('nl-date-tbd');if(_tb){_tb.checked=(l.date==='TBD');nlToggleDateTBD();}}
   document.getElementById('nl-size').value=l.size||'';
   document.getElementById('nl-move-type').value=_canonMoveTypeLabel(l.moveType)||'';
