@@ -343,7 +343,7 @@ input[type=number]{-moz-appearance:textfield}
         <div class="card-body" id="internal-moves-chart"></div>
       </div>
       <div class="card" style="margin-bottom:16px">
-        <div class="card-header"><div class="card-title">📦 Storage deliveries in SF — hours by vault</div><div style="font-size:11.5px;color:var(--text3)">Out-of-storage jobs to an SF home, from completed jobs. Billed hours. Updates as jobs are completed.</div></div>
+        <div class="card-header"><div class="card-title">📦 Storage jobs in SF — hours by vault</div><div style="font-size:11.5px;color:var(--text3)">Into storage (SF home → warehouse) and out of storage (warehouse → SF home), from completed jobs. Billed hours. Updates as jobs are completed.</div></div>
         <div class="card-body" id="vault-delivery-chart"></div>
       </div>
       <div class="card" style="margin-bottom:16px">
@@ -16395,25 +16395,32 @@ function renderSourceLtv(){
 // Each job's billed hours are put on a 3-man footing with the AI's crew-speed table, a straight line
 // (hours = base + per vault) is fitted, and the table shows 3- and 4-man hours for 1–7+ vaults next to
 // the real jobs. Jobs that ran well over or under the line are listed to check.
-function _vaultDeliveryJobs(){
+// 2026-12-14 (later): also INTO storage — dir 'in' = SF home → warehouse, 'out' = warehouse → SF home.
+// Into-storage jobs with packing ("Pack and move to storage") are left out: their hours include packing.
+function _vaultDeliveryJobs(dir){
+  dir=dir==='in'?'in':'out';
   const tr={};try{getJobTrainingData().forEach(r=>{if(r&&r.completedJobId)tr[r.completedJobId]=r;});}catch(_){}
   const z=v=>String(v||'').replace(/\D/g,'').slice(0,5);
   return (db.completedJobs||[]).filter(c=>c&&!c.partial).map(c=>{
     const r=tr[c.id]||{};
-    if(!/out of storage|storage out|from storage|delivery/i.test(String(c.moveType||r.moveType||'')))return null;
+    const mt=String(c.moveType||r.moveType||'');
+    const isOut=/out of storage|storage out|from storage|delivery/i.test(mt),isIn=!isOut&&/(\bto|into)\s+storage|storage in\b/i.test(mt);
+    if(dir==='out'?!isOut:(!isIn||/pack/i.test(mt)))return null;
     const v=Number(r.actualVaults)||Number(c.vaults)||0;const h=Number(c.hours)||Number(r.actualHours)||0;
     const men=Math.round(Number(c.movers)||Number(r.moveMen)||0);
     if(!(v>0)||!(h>0)||!(men>0))return null;
-    if((c.extraUnloads||r.extraUnloads||[]).some(x=>x&&x.address))return null;   // 2nd drop-off: not like-for-like
-    const tz=z(c.toZip||r.toZip);if(tz&&!isSFZip(tz))return null;
-    return {id:c.id,name:c.name||'',date:c.date||'',v,h,men,noZip:!tz,h3:h/_aiCrewRatio(men),access:c.accessUnload||r.accessUnload||''};
+    if((c.extraUnloads||r.extraUnloads||[]).some(x=>x&&x.address)||(c.extraLoads||r.extraLoads||[]).some(x=>x&&x.address))return null;   // 2nd stop: not like-for-like
+    const tz=z(dir==='out'?(c.toZip||r.toZip):(c.fromZip||r.fromZip));if(tz&&!isSFZip(tz))return null;   // the home's zip
+    return {id:c.id,name:c.name||'',date:c.date||'',v,h,men,noZip:!tz,h3:h/_aiCrewRatio(men),access:dir==='out'?(c.accessUnload||r.accessUnload||''):(c.accessLoad||r.accessLoad||'')};
   }).filter(Boolean);
 }
-function renderVaultDeliveries(){
+function renderVaultDeliveries(dir){
   const el=document.getElementById('vault-delivery-chart');if(!el)return;
+  dir=dir||window._vaultDir||'out';window._vaultDir=dir;
+  const tabs='<div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap">'+[['in','📥 Into storage'],['out','📤 Out of storage']].map(([k,l])=>'<button class="btn btn-sm '+(dir===k?'btn-primary':'btn-secondary')+'" onclick="renderVaultDeliveries(\''+k+'\')">'+l+' <span style="opacity:.7">('+_vaultDeliveryJobs(k).length+')</span></button>').join('')+'</div>';
   const esc=x=>String(x==null?'':x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  const jobs=_vaultDeliveryJobs();
-  if(jobs.length<3||new Set(jobs.map(j=>j.v)).size<2){el.innerHTML='<div class="empty-state"><div class="empty-title">Not enough deliveries yet</div><div class="empty-sub">Needs at least 3 finished SF storage deliveries with different vault counts ('+jobs.length+' so far)</div></div>';return;}
+  const jobs=_vaultDeliveryJobs(dir);
+  if(jobs.length<3||new Set(jobs.map(j=>j.v)).size<2){el.innerHTML=tabs+'<div class="empty-state"><div class="empty-title">Not enough deliveries yet</div><div class="empty-sub">Needs at least 3 finished SF '+(dir==='in'?'into-storage jobs':'storage deliveries')+' with different vault counts ('+jobs.length+' so far)</div></div>';return;}
   const fit=list=>{const n=list.length,mx=list.reduce((a,j)=>a+j.v,0)/n,my=list.reduce((a,j)=>a+j.h3,0)/n;
     const sxx=list.reduce((a,j)=>a+(j.v-mx)**2,0),sxy=list.reduce((a,j)=>a+(j.v-mx)*(j.h3-my),0);
     let b=sxx>0?sxy/sxx:0;if(!(b>0.3))b=Math.max(0.3,my/Math.max(1,mx)*0.8);const a=Math.max(0.5,my-b*mx);return {a,b};};
@@ -16433,12 +16440,12 @@ function renderVaultDeliveries(){
   }
   const odd=jobs.filter(far).map(j=>{const m=pred(j.v,j.men),d=j.h-m;return '<div style="padding:3px 0"><a href="#" onclick="viewCompletedJob(\''+j.id+'\');return false">'+esc(j.name)+'</a> · '+j.v+' vaults, '+j.men+' men, '+q(j.h)+' h — <span style="color:'+(d>0?'var(--danger,#e74c3c)':'var(--info,#1a5276)')+'">'+(d>0?'+':'−')+q(Math.abs(d))+' h vs usual</span></div>';}).join('');
   const noZip=jobs.filter(j=>j.noZip);
-  el.innerHTML='<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:12px">'
+  el.innerHTML=tabs+'<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:12px">'
     +'<div style="padding:10px 16px;background:var(--surface2);border-radius:var(--radius)"><div style="font-size:11px;color:var(--text3)">Rule of thumb, 3 men</div><div style="font-size:18px;font-weight:700">'+q(F.a)+' h + '+q(F.b)+' h per vault</div></div>'
-    +'<div style="font-size:12px;color:var(--text2);line-height:1.6">4 men ≈ '+Math.round(_aiCrewRatio(4)*100)+'% of the 3-man time · 2 men ≈ '+Math.round(_aiCrewRatio(2)*100)+'%<br>Based on '+jobs.length+' deliver'+(jobs.length===1?'y':'ies')+' · usually within ±'+(Math.ceil(mae*4)/4)+' h</div></div>'
+    +'<div style="font-size:12px;color:var(--text2);line-height:1.6">4 men ≈ '+Math.round(_aiCrewRatio(4)*100)+'% of the 3-man time · 2 men ≈ '+Math.round(_aiCrewRatio(2)*100)+'%<br>Based on '+jobs.length+' job'+(jobs.length===1?'':'s')+' '+(dir==='in'?'into':'out of')+' storage · usually within ±'+(Math.ceil(mae*4)/4)+' h</div></div>'
     +'<table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead><tr><th style="'+th+'">Vaults</th><th style="'+th+'">3 men</th><th style="'+th+'">4 men</th><th style="'+th+'">Your jobs (billed) — click to open</th></tr></thead><tbody>'+rows+'</tbody></table>'
     +(odd?'<div style="margin-top:12px;font-size:12px"><div style="font-weight:600;color:var(--amber);margin-bottom:2px">⚠ Didn\'t fit the pattern — worth a check (left out of the rule of thumb)</div>'+odd+'</div>':'')
-    +'<div style="font-size:11px;color:var(--text3);margin-top:10px">Billed hours (SF: from arrival, plus the drive back). Jobs with a 2nd drop-off are left out.'+(noZip.length?' '+noZip.length+' job'+(noZip.length===1?' has':'s have')+' no drop-off zip saved and '+(noZip.length===1?'is':'are')+' assumed to be in SF: '+noZip.map(j=>esc(j.name)).join(', ')+'.':'')+'</div>';
+    +'<div style="font-size:11px;color:var(--text3);margin-top:10px">Billed hours (SF: from arrival, plus the drive back). Jobs with a 2nd pick-up or drop-off are left out'+(dir==='in'?', and so are jobs with packing (their hours include it)':'')+'.'+(noZip.length?' '+noZip.length+' job'+(noZip.length===1?' has':'s have')+' no '+(dir==='in'?'pick-up':'drop-off')+' zip saved and '+(noZip.length===1?'is':'are')+' assumed to be in SF: '+noZip.map(j=>esc(j.name)).join(', ')+'.':'')+'</div>';
 }
 function renderInternalMoves(){
   const el=document.getElementById('internal-moves-chart');if(!el)return;
