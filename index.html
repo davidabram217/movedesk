@@ -22129,7 +22129,8 @@ function updateRINotes(){
   }
 }
 
-function buildReceiptInvoiceHTML(j){
+function buildReceiptInvoiceHTML(j,opts){
+  opts=opts||{};   // opts.stripe (2026-12-15): a Stripe Pay-by-card link is in this email — Amex is accepted there
   const owed=Math.max(0,(Number(j.total)||0)-(Number(j.paid)||0));
   const isInvoice=owed>0;
   // Clean document number using date and name
@@ -22362,7 +22363,7 @@ function buildReceiptInvoiceHTML(j){
       <div style="font-size:13px;color:#555;line-height:1.9">
         Cash<br>
         Check — payable to CareMore Moving & Storage<br>
-        Credit card — 3.5% processing fee applies (no AMEX)<br>
+        ${opts.stripe?'Credit card — 3.5% processing fee applies (all major cards incl. AMEX, using the Pay by card button above)':'Credit card — 3.5% processing fee applies (no AMEX)'}<br>
         Zelle — move@caremoremoving.com
       </div>
     </div>`:''}
@@ -22425,15 +22426,24 @@ function riBackToPreview(){
 const CARD_FEE_PCT=3.5;
 function _riPayLinkAmount(j){
   const owed=Math.max(0,(Number(j.total)||0)-(Number(j.paid)||0));
-  const fee=(document.getElementById('ri-paylink-fee')||{}).checked!==false;
+  // The job already carries a card surcharge (paid by card, fee on the bill) → never add it twice.
+  const fee=!(Number(j.feeCC)>0)&&(document.getElementById('ri-paylink-fee')||{}).checked!==false;
   return {owed,fee,cents:Math.round(owed*(fee?1+CARD_FEE_PCT/100:1)*100)};
 }
 function _riPayLinkUpdate(){
   const el=document.getElementById('ri-paylink-amt');if(!el)return;
   const j=db.completedJobs.find(x=>x.id===currentRIJobId);if(!j){el.textContent='';return;}
   const on=(document.getElementById('ri-paylink-on')||{}).checked;
+  // Stripe takes AMEX: swap the "no AMEX" line in the message while the card button is ticked
+  {const b=document.getElementById('ri-draft-body');const NO='· Credit card — 3.5% fee applies (no AMEX)',YES='· Credit card — 3.5% fee applies (all major cards incl. AMEX — use the Pay by card button)';
+   if(b){if(on&&b.value.indexOf(NO)>=0)b.value=b.value.replace(NO,YES);else if(!on&&b.value.indexOf(YES)>=0)b.value=b.value.replace(YES,NO);}}
+  // Fee box: locked off when the invoice already has the 3.5% surcharge on it
+  {const fb=document.getElementById('ri-paylink-fee');if(fb){const has=Number(j.feeCC)>0;fb.disabled=has;if(has)fb.checked=false;
+    const lb=fb.parentNode;if(lb)lb.title=has?'This invoice already includes the 3.5% credit card surcharge':'';}}
+  // The invoice preview above follows the tick (AMEX line)
+  {const pv=document.getElementById('ri-preview-body');if(pv){pv.innerHTML=buildReceiptInvoiceHTML(j,{stripe:!!on});try{updateRINotes();}catch(_){}}}
   const a=_riPayLinkAmount(j);
-  el.textContent=on?('Customer pays '+fmtMoney(a.cents/100)+' by card'+(a.fee?' ('+fmtMoney(a.owed)+' + '+CARD_FEE_PCT+'% card fee)':'')+(j.payLink&&j.payLink.amountCents===a.cents?' · reusing the link already made for this amount':'')+'.'):'';
+  el.textContent=on?('Customer pays '+fmtMoney(a.cents/100)+' by card'+(a.fee?' ('+fmtMoney(a.owed)+' + '+CARD_FEE_PCT+'% card fee)':(Number(j.feeCC)>0?' (the 3.5% card surcharge is already on this invoice)':''))+(j.payLink&&j.payLink.amountCents===a.cents?' · reusing the link already made for this amount':'')+'.'):'';
 }
 async function _riGetPayLink(j,email){
   const a=_riPayLinkAmount(j);
@@ -22483,7 +22493,7 @@ async function sendReceiptInvoice(){
   // The email service's receipt template renders html_content but not the separate `message` field,
   // so anything typed in the draft body was invisible to the customer (they saw only the receipt).
   // Building it into the HTML guarantees the note always shows, as an email intro before the receipt.
-  const _receiptHtml=buildReceiptInvoiceHTML(j);
+  const _receiptHtml=buildReceiptInvoiceHTML(j,{stripe:!!_payLink});
   const _intro=(body||'').trim()
     ? '<div style="font-family:\'DM Sans\',Arial,sans-serif;color:#1a1a1a;max-width:640px;margin:0 auto;padding:24px 32px 0;font-size:14px;line-height:1.7;white-space:pre-wrap">'
       + escHtml(body).replace(/\n/g,'<br>')
