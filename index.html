@@ -2870,6 +2870,11 @@ input[type=number]{-moz-appearance:textfield}
       <label style="font-size:11px;font-weight:600;color:var(--text2);display:block;margin-bottom:3px">Message</label>
       <textarea id="ri-draft-body" style="width:100%;min-height:150px;font-size:13px;resize:vertical;font-family:inherit"></textarea>
       <div style="font-size:11px;color:var(--text3);margin-top:6px">The formatted receipt/invoice above is attached to the email automatically.</div>
+      <div id="ri-paylink-box" style="display:none;margin-top:10px;padding:10px 12px;background:var(--surface);border:1px solid var(--border2);border-radius:var(--radius)">
+        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;margin:0;cursor:pointer"><input type="checkbox" id="ri-paylink-on" onchange="_riPayLinkUpdate()" style="width:auto;margin:0"> 💳 Add a "Pay by card" button (Stripe)</label>
+        <label style="display:flex;align-items:center;gap:8px;font-size:12px;margin:6px 0 0 24px;cursor:pointer"><input type="checkbox" id="ri-paylink-fee" checked onchange="_riPayLinkUpdate()" style="width:auto;margin:0"> Add the 3.5% card fee</label>
+        <div id="ri-paylink-amt" style="font-size:11.5px;color:var(--text3);margin:4px 0 0 24px"></div>
+      </div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="closeModal('receipt-invoice')">Close</button>
@@ -22395,6 +22400,8 @@ function openReceiptDraft(){
   document.getElementById('ri-draft-subject').value=def.subject;
   document.getElementById('ri-draft-body').value=def.body;
   document.getElementById('ri-draft-to-warn').style.display=j.email?'none':'block';
+  {const _pb=document.getElementById('ri-paylink-box');if(_pb)_pb.style.display=def.isInvoice?'':'none';
+   const _po=document.getElementById('ri-paylink-on');if(_po)_po.checked=false;_riPayLinkUpdate();}
   // swap the footer buttons + reveal the draft
   document.getElementById('ri-draft-panel').style.display='block';
   document.getElementById('ri-send-btn').style.display='none';
@@ -22410,6 +22417,43 @@ function riBackToPreview(){
   document.getElementById('ri-back-btn').style.display='none';
 }
 
+// ── Stripe "Pay by card" link on invoices (2026-12-15) ─────────────────────────────────────────
+// Ticked in the invoice draft, Send asks the create-pay-link Supabase function for a Stripe Payment
+// Link for this job's exact balance (plus the 3.5% card fee unless unticked). The link is single-use,
+// never expires, and carries the job id on the Stripe payment. It is kept on the job (j.payLink) and
+// reused when the same amount is invoiced again, so a reminder doesn't make a second link.
+const CARD_FEE_PCT=3.5;
+function _riPayLinkAmount(j){
+  const owed=Math.max(0,(Number(j.total)||0)-(Number(j.paid)||0));
+  const fee=(document.getElementById('ri-paylink-fee')||{}).checked!==false;
+  return {owed,fee,cents:Math.round(owed*(fee?1+CARD_FEE_PCT/100:1)*100)};
+}
+function _riPayLinkUpdate(){
+  const el=document.getElementById('ri-paylink-amt');if(!el)return;
+  const j=db.completedJobs.find(x=>x.id===currentRIJobId);if(!j){el.textContent='';return;}
+  const on=(document.getElementById('ri-paylink-on')||{}).checked;
+  const a=_riPayLinkAmount(j);
+  el.textContent=on?('Customer pays '+fmtMoney(a.cents/100)+' by card'+(a.fee?' ('+fmtMoney(a.owed)+' + '+CARD_FEE_PCT+'% card fee)':'')+(j.payLink&&j.payLink.amountCents===a.cents?' · reusing the link already made for this amount':'')+'.'):'';
+}
+async function _riGetPayLink(j,email){
+  const a=_riPayLinkAmount(j);
+  if(j.payLink&&j.payLink.url&&j.payLink.amountCents===a.cents)return j.payLink;
+  const res=await fetch(SUPABASE_URL+'/functions/v1/create-pay-link',{method:'POST',
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+SUPABASE_KEY,'apikey':SUPABASE_KEY},
+    body:JSON.stringify({amountCents:a.cents,customerName:j.name||'',email:email||j.email||'',completedJobId:j.id,jobDate:j.date||'',
+      description:'CareMore Moving & Storage — '+(j.name||'')+(j.date?' — move on '+j.date:'')+(a.fee?' (incl. '+CARD_FEE_PCT+'% card fee)':'')})});
+  let data=null;try{data=await res.json();}catch(_){}
+  if(!res.ok||!data||!data.ok||!data.url)throw new Error((data&&data.error)||('HTTP '+res.status));
+  j.payLink={url:data.url,id:data.id,amountCents:a.cents,balance:a.owed,cardFee:a.fee,createdAt:new Date().toISOString()};
+  j._localEditedAt=new Date().toISOString();saveDB();
+  return j.payLink;
+}
+function _riPayButtonHTML(link){
+  const amt=fmtMoney(link.amountCents/100);
+  return '<div style="font-family:\'DM Sans\',Arial,sans-serif;max-width:640px;margin:0 auto;padding:18px 32px 0;text-align:center">'
+    +'<a href="'+escHtml(link.url)+'" style="display:inline-block;background:#635bff;color:#ffffff;text-decoration:none;font-weight:700;font-size:15px;padding:13px 26px;border-radius:6px">💳 Pay '+amt+' by card</a>'
+    +'<div style="font-size:12px;color:#888;margin-top:8px">Secure payment by Stripe'+(link.cardFee?' · includes the '+CARD_FEE_PCT+'% card fee':'')+'. Prefer cash, check or Zelle? See the options below.</div></div>';
+}
 async function sendReceiptInvoice(){
   const j=db.completedJobs.find(x=>x.id===currentRIJobId);
   if(!j)return;
@@ -22427,6 +22471,14 @@ async function sendReceiptInvoice(){
   }
   // Persist the email back onto the job so it's there next time (fixes the blank-email jobs).
   if(!j.email){ j.email=to; saveDB(); }
+  // Stripe "Pay by card" link (2026-12-15) — made before anything is sent, so a failure can stop the send.
+  let _payLink=null;
+  if(isInvoice&&(document.getElementById('ri-paylink-on')||{}).checked){
+    const _btn=document.getElementById('ri-confirm-btn');const _bt=_btn?_btn.textContent:'';
+    try{if(_btn){_btn.disabled=true;_btn.textContent='Making card link…';}_payLink=await _riGetPayLink(j,to);}
+    catch(e){if(!confirm('Couldn\u2019t make the Stripe card link:\n'+(e&&e.message||e)+'\n\nSend the invoice without it?')){if(_btn){_btn.disabled=false;_btn.textContent=_bt;}return;}}
+    finally{if(_btn){_btn.disabled=false;_btn.textContent=_bt;}}
+  }
   // Prepend the typed message ABOVE the receipt, inside the same html_content the customer sees.
   // The email service's receipt template renders html_content but not the separate `message` field,
   // so anything typed in the draft body was invisible to the customer (they saw only the receipt).
@@ -22437,9 +22489,10 @@ async function sendReceiptInvoice(){
       + escHtml(body).replace(/\n/g,'<br>')
       + '</div>'
     : '';
-  const htmlBody=_intro+_receiptHtml;
+  const htmlBody=_intro+(_payLink?_riPayButtonHTML(_payLink):'')+_receiptHtml;
+  const _bodyOut=_payLink?body.replace(/\s*$/,'')+'\n\nPay '+fmtMoney(_payLink.amountCents/100)+' by card: '+_payLink.url:body;
   closeModal('receipt-invoice');
-  const sent=await sendEmail(to,OFFICE_EMAIL,subject,body,htmlBody);
+  const sent=await sendEmail(to,OFFICE_EMAIL,subject,_bodyOut,htmlBody);
   // Record the send on the job (2026-08-19). Nothing was stored at all, so there was no way to
   // tell who had been invoiced — which matters most on exactly the jobs that carry a balance.
   // A log is kept rather than a single timestamp: chasing payment usually means sending more
@@ -22447,7 +22500,7 @@ async function sendReceiptInvoice(){
   {const _now=new Date().toISOString();
    const _kind=isInvoice?'invoice':'receipt';
    if(!j.docLog)j.docLog=[];
-   j.docLog.push({kind:_kind,at:_now,to:to,method:sent?'email':'gmail'});
+   j.docLog.push(Object.assign({kind:_kind,at:_now,to:to,method:sent?'email':'gmail'},_payLink?{payLink:_payLink.url,payLinkCents:_payLink.amountCents}:{}));
    if(isInvoice){j.invoiceSentAt=_now;j.invoiceSentCount=(Number(j.invoiceSentCount)||0)+1;}
    else{j.receiptSentAt=_now;}
    j._localEditedAt=_now;
