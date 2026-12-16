@@ -3597,17 +3597,10 @@ async function loadDB(){
     // reached the cloud yet, or an older copy uploaded by another computer, wiped it on the next load.
     // Now this computer's copy is kept when it was edited later than the cloud's, and a phone number
     // the cloud copy is missing is never thrown away. Kept copies are re-uploaded.
-    db.employees=(function(){
-      const cl=_cloudOrLocal(employees,_LD.employees);
-      if(!Array.isArray(employees)||!Array.isArray(_LD.employees))return cl;
-      let kept=0;
-      const out=cl.map(c=>{const l=_LD.employees.find(x=>x&&x.id===c.id);if(!l)return c;
-        if(l._localEditedAt&&(!c._localEditedAt||l._localEditedAt>c._localEditedAt)){kept++;return l;}
-        if(l.phone&&!c.phone){kept++;return Object.assign({},c,{phone:l.phone});}
-        return c;});
-      if(kept){console.log('Kept '+kept+' employee record(s) from this computer — re-uploading');setTimeout(()=>{try{saveDB();}catch(_){}},1500);}
-      return out;
-    })();
+    if(Array.isArray(employees)){
+      _seedBase('employees',employees.map(r=>({id:r.id,data:{...r.data,id:r.id}})));
+      db.employees=_mergeKeepLocal('employees',_cloudOrLocal(employees,[]),_LD.employees);
+    }else db.employees=_cloudOrLocal(employees,_LD.employees);
     if(_cloudDown){
       console.warn('Cloud unreachable at startup — loaded everything from the local copy. Uploads are paused.');
       _setCloudOffline(true);
@@ -3615,6 +3608,7 @@ async function loadDB(){
     // Payroll weeks keyed by week_key
     if(payrollRows===null){db.weeklyPayroll=_LD.weeklyPayroll||{};}
     else{db.weeklyPayroll={};payrollRows.forEach(r=>{db.weeklyPayroll[r.week_key]=r.data;});
+      _seedBase('payroll_weeks',payrollRows.map(r=>({week_key:r.week_key,data:r.data})),'week_key');
       // Keep this computer's payroll weeks when they're newer than the cloud's (2026-11-19). Weeks used
       // to be taken from the cloud only, so hours typed in and not yet uploaded — page closed within a
       // few seconds, or the database unreachable — were wiped on the next load.
@@ -3624,7 +3618,10 @@ async function loadDB(){
         if(!cw||(lw._editedAt&&(!cw._editedAt||lw._editedAt>cw._editedAt))){db.weeklyPayroll[k]=lw;_keptWeeks++;}});
       if(_keptWeeks){console.log('Kept '+_keptWeeks+' payroll week(s) from this computer that the cloud did not have yet \u2014 re-uploading');setTimeout(()=>{try{saveDB();}catch(_){}},1500);}
     }
-    db.cashTransactions=_cloudOrLocal(transactions,_LD.cashTransactions);
+    if(Array.isArray(transactions)){
+      _seedBase('cash_transactions',transactions.map(r=>({id:r.id,data:{...r.data,id:r.id}})));
+      db.cashTransactions=_mergeKeepLocal('cash_transactions',_cloudOrLocal(transactions,[]),_LD.cashTransactions);
+    }else db.cashTransactions=_cloudOrLocal(transactions,_LD.cashTransactions);
     // ai_training — load if table exists, otherwise keep whatever's in localStorage
     // hotels — the truck-parking list is only useful if it is shared, so pull it the same way.
     // vehicles: prefer the cloud copy; the localStorage restore below only fills in when the
@@ -3632,16 +3629,19 @@ async function loadDB(){
     let _vehiclesFromCloud=false;
     try{
       const vRows=await sbFetch('vehicles?select=id,data&order=created_at.desc');
+      if(Array.isArray(vRows))_seedBase('vehicles',vRows.map(r=>({id:r.id,data:{...r.data,id:r.id}})));
       if(Array.isArray(vRows)&&vRows.length){db.vehicles=_mergeSideTable('vehicles',vRows.map(r=>({...r.data,id:r.id})),_LD.vehicles);_vehiclesFromCloud=true;}
     }catch(e){ console.warn('vehicles load skipped (table may not exist yet):',e); }
     window._vehiclesFromCloud=_vehiclesFromCloud;
     try{
       const hotelRows=await sbFetch('hotels?select=id,data&order=created_at.desc');
+      if(Array.isArray(hotelRows))_seedBase('hotels',hotelRows.map(r=>({id:r.id,data:{...r.data,id:r.id}})));
       // Same rule as ai_training below: an empty cloud table must not wipe a local list.
       if(Array.isArray(hotelRows)&&hotelRows.length)db.hotels=_mergeSideTable('hotels',hotelRows.map(r=>({...r.data,id:r.id})),_LD.hotels);
     }catch(e){ console.warn('hotels load skipped (table may not exist yet):',e); }
     try{
       const aiRows=await sbFetch('ai_training?select=id,data&order=created_at.desc');
+      if(Array.isArray(aiRows))_seedBase('ai_training',aiRows.map(r=>({id:r.id,data:{...r.data,id:r.id}})));
       // Only adopt the cloud copy when it actually HAS rows (2026-08-19). An empty table returns
       // [], which is still an array — so the moment the ai_training table was created, the first
       // refresh overwrote every locally-held training record with nothing, and saveDB then wrote
@@ -3661,7 +3661,7 @@ async function loadDB(){
     db.customers=[];
     // Settings
     const s=settingsRows&&settingsRows[0];
-    if(s&&s.data){db.settings={...db.settings,...s.data};}
+    if(s&&s.data){db.settings={...db.settings,...s.data};_base.settings={main:_J(s.data)};}
     // Agent test set + house examples (2026-11-17): combine this computer's copy with the cloud's
     // instead of letting the cloud copy replace it. Settings used to be taken wholesale from the
     // cloud on load, so a reply saved just before a reload (or while the database was unreachable)
@@ -4376,6 +4376,92 @@ document.addEventListener('change',_globalAutoSave);
 // changed since the last SUCCESSFUL upload. Cache is per-session and only updated after a
 // confirmed success, so a failed upload is retried next time rather than silently dropped.
 const _syncCache={};
+// ── SAFE SYNC (2026-12-16 — employee cell numbers and, earlier, fleet info were wiped) ──────────────
+// Root causes found: (1) a computer's first upload after opening MoveDesk sent EVERY employee / vehicle /
+// transaction / payroll week it had loaded — so a computer opened yesterday and used today put back
+// yesterday's copies over today's edits from another computer; (2) the fleet / hotel / AI-training
+// "delete reconciliation" deleted from the cloud any row this computer didn't have — i.e. anything
+// added on another computer since this one loaded; (3) settings (contacts) and these tables were
+// never refreshed while open, so a computer could stay stale for days.
+// Fix: _base remembers what the cloud held when this computer last saw each row. Only rows actually
+// changed here are uploaded; before uploading, the cloud's current copy is merged in field by field
+// (a field this computer didn't change keeps the cloud's value); deletes only remove rows this computer
+// itself deleted; and these tables are refreshed every few minutes like leads and jobs.
+const _base={};
+function _J(x){try{return JSON.stringify(x);}catch(_){return '';}}
+const _SAFE_IDS_TABLES={employees:1,cash_transactions:1};
+function _seedBase(table,rows,key){
+  key=key||'id';const b=_base[table]={};const c=_syncCache[table]||(_syncCache[table]={});
+  (rows||[]).forEach(function(r){const k=r&&r[key];if(k==null)return;const j=_J(r.data);b[k]=j;c[k]=j;});
+  if(_SAFE_IDS_TABLES[table])try{_rememberCloudIds(table,Object.keys(b));}catch(_){}
+}
+// Field-by-field merge: start from the cloud's current copy, then apply every field this computer
+// changed since it last saw the cloud (baseJson). No base (a new row) → this computer's copy as is.
+function _threeWay(local,baseJson,cloud){
+  if(!cloud||typeof cloud!=='object'||!baseJson)return local;
+  let base;try{base=JSON.parse(baseJson)||{};}catch(_){return local;}
+  const out=Object.assign({},cloud);
+  new Set(Object.keys(local||{}).concat(Object.keys(base))).forEach(function(k){
+    if(_J(local[k])!==_J(base[k])){if(local[k]===undefined)delete out[k];else out[k]=local[k];}
+  });
+  return out;
+}
+// Before an upload: merge the cloud's current copy into each changed row (in place, so the screen
+// shows it too). Returns false if the cloud couldn't be read — the upload then waits for next time.
+async function _mergeBeforePush(table,rows,key){
+  key=key||'id';const b=_base[table];if(!b)return true;
+  const dirty=_dirtyRows(table,rows,key).filter(function(r){return b[r[key]]!==undefined;});
+  if(!dirty.length)return true;
+  const ids=dirty.map(function(r){return encodeURIComponent(r[key]);});
+  const cl=await sbFetch(table+'?select='+key+',data&'+key+'=in.('+ids.join(',')+')');
+  if(!Array.isArray(cl))return false;
+  const byK={};cl.forEach(function(r){byK[r[key]]=key==='id'?Object.assign({},r.data,{id:r.id}):r.data;});
+  dirty.forEach(function(r){const k=r[key],c=byK[k];if(!c)return;
+    if(_J(c)===b[k])return;   // nobody else changed it — upload as is
+    const m=_threeWay(r.data,b[k],c);
+    Object.keys(r.data).forEach(function(x){if(!(x in m))delete r.data[x];});Object.assign(r.data,m);
+  });
+  return true;
+}
+// Startup merge for employees / transactions: newer edit wins; a row only this computer has is kept
+// unless the cloud is known to have had it (then it was deleted on another computer).
+function _mergeKeepLocal(table,cloudList,localList){
+  const known=_cloudIds(table);const out=cloudList.slice();const idx={};out.forEach(function(r,i){idx[r.id]=i;});let kept=0;
+  (localList||[]).forEach(function(r){if(!r||!r.id)return;
+    if(idx[r.id]===undefined){if(!known[r.id]){out.push(r);kept++;}return;}
+    const c=out[idx[r.id]];const ls=r._localEditedAt||r._editedAt||'',cs=c._localEditedAt||c._editedAt||'';
+    if(ls&&ls>cs){out[idx[r.id]]=r;kept++;}
+    else if(table==='employees'&&r.phone&&!c.phone){out[idx[r.id]]=Object.assign({},c,{phone:r.phone});kept++;}
+  });
+  if(kept){console.log('Kept '+kept+' '+table+' record(s) from this computer the cloud did not have yet \u2014 re-uploading');setTimeout(function(){try{saveDB();}catch(_){}},1500);}
+  return out;
+}
+// While open: pull these tables again (they used to load only at startup). A row unchanged here takes
+// the cloud's copy; a row changed both here and elsewhere is merged field by field; rows added on
+// another computer appear; rows deleted on another computer go (only if not changed here).
+async function _refreshSideTables(){
+  if(typeof _cloudOffline!=='undefined'&&_cloudOffline)return 0;
+  let changed=0;
+  const specs=[['employees','employees'],['cash_transactions','cashTransactions'],['vehicles','vehicles'],['hotels','hotels']];
+  for(const sp of specs){
+    const table=sp[0],dbKey=sp[1];const b=_base[table];if(!b)continue;
+    if((table==='vehicles'&&_vehiclesTableMissing)||(table==='hotels'&&_hotelsTableMissing))continue;
+    const rows=await sbFetch(table+'?select=id,data');if(!Array.isArray(rows))continue;
+    if(!Array.isArray(db[dbKey]))db[dbKey]=[];const list=db[dbKey];
+    const cloud={};rows.forEach(function(r){cloud[r.id]=Object.assign({},r.data,{id:r.id});});
+    const cache=_syncCache[table]||(_syncCache[table]={});
+    for(let i=list.length-1;i>=0;i--){const L=list[i];if(!L||!L.id)continue;const C=cloud[L.id];const lj=_J(L);
+      const unchanged=b[L.id]!==undefined&&lj===b[L.id];
+      if(C){const cj=_J(C);if(cj===lj){b[L.id]=cj;cache[L.id]=cj;continue;}
+        if(unchanged){list[i]=C;b[L.id]=cj;cache[L.id]=cj;changed++;}
+        else if(b[L.id]!==undefined&&cj!==b[L.id]){list[i]=_threeWay(L,b[L.id],C);b[L.id]=cj;changed++;}
+      }else if(unchanged){list.splice(i,1);delete b[L.id];delete cache[L.id];changed++;}
+    }
+    const have=new Set(list.map(function(x){return x&&x.id;}));
+    Object.keys(cloud).forEach(function(id){if(have.has(id)||b[id]!==undefined)return;const cj=_J(cloud[id]);list.push(cloud[id]);b[id]=cj;cache[id]=cj;changed++;});
+  }
+  return changed;
+}
 let _aiTrainingMissing=false;
 let _hotelsTableMissing=false;
 let _vehiclesTableMissing=false;
@@ -4417,7 +4503,9 @@ function _dirtyRows(table,rows,key){
 function _markSynced(table,rows,key){
   key=key||'id';
   const seen=_syncCache[table]||(_syncCache[table]={});
-  rows.forEach(function(r){seen[r[key]]=JSON.stringify(r.data);});
+  const b=_base[table]||(_base[table]={});
+  rows.forEach(function(r){const j=JSON.stringify(r.data);seen[r[key]]=j;b[r[key]]=j;});
+  if(_SAFE_IDS_TABLES[table])try{_rememberCloudIds(table,rows.map(function(r){return r[key];}));}catch(_){}
 }
 // Upload a table only when something changed. Marks rows clean only on a confirmed success.
 function _pushTable(table,rows,key){
@@ -4483,22 +4571,26 @@ function _mergeSideTable(table,cloudList,localList){
 // list is EMPTY — an empty local list far more likely means "not loaded yet" than "the user
 // deleted everything", and acting on it would wipe the table.
 async function _reconcileDeletes(table,localArr,tableMissing){
+  // 2026-12-16: only rows THIS computer had and then deleted are removed from the cloud. It used to
+  // remove every cloud row this computer didn't have — so a computer opened before a truck was added
+  // elsewhere deleted that truck on its next save (how fleet info was lost).
   try{
     if(tableMissing)return;
-    const local=Array.isArray(localArr)?localArr:[];
-    if(!local.length)return;
-    const cloud=await sbFetch(table+'?select=id');
-    if(!Array.isArray(cloud)||!cloud.length)return;
-    const keep=new Set(local.map(r=>r&&r.id).filter(Boolean));
-    const stale=cloud.filter(r=>r&&r.id&&!keep.has(r.id));
-    // A sweep that would remove most of the table signals something wrong — a half-loaded local
-    // list, an id-format change — rather than a genuine bulk delete. Refuse and say so.
-    if(stale.length>cloud.length*0.5){
-      console.warn('Delete reconciliation skipped for '+table+': would remove '+stale.length+' of '+cloud.length+' rows.');
+    const b=_base[table];if(!b)return;
+    const keep=new Set((Array.isArray(localArr)?localArr:[]).map(r=>r&&r.id).filter(Boolean));
+    const gone=Object.keys(b).filter(id=>!keep.has(id));
+    if(!gone.length)return;
+    const total=Object.keys(b).length;
+    if(gone.length>3&&gone.length>total*0.5){
+      console.warn('Delete reconciliation skipped for '+table+': would remove '+gone.length+' of '+total+' rows.');
       return;
     }
-    for(const r of stale)await sbFetch(table+'?id=eq.'+r.id,'DELETE');
-    if(stale.length)console.log('Removed '+stale.length+' deleted '+table+' row(s) from the cloud');
+    let n=0;
+    for(const id of gone){
+      try{const res=await fetch(SUPABASE_URL+'/rest/v1/'+table+'?id=eq.'+encodeURIComponent(id),{method:'DELETE',headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_KEY}});
+        if(res.ok){delete b[id];if(_syncCache[table])delete _syncCache[table][id];n++;}}catch(_){}
+    }
+    if(n)console.log('Removed '+n+' deleted '+table+' row(s) from the cloud');
   }catch(e){console.warn('Delete reconciliation failed for '+table+':',e);}
 }
 
@@ -4536,9 +4628,11 @@ async function syncToSupabase(){
     _push('booked_jobs',bookedRows);
     _push('completed_jobs',completedRows);
     _push('quotes',quoteRows);
-    _push('employees',empRows);
-    _push('payroll_weeks',weekRows,'week_key');
-    _push('cash_transactions',txnRows);
+    // Safe sync (2026-12-16): fold in other computers' changes before uploading these.
+    const _safe=async(t,rows,key)=>{try{return await _mergeBeforePush(t,rows,key);}catch(e){console.warn('merge before upload failed for '+t+':',e);return false;}};
+    if(await _safe('employees',empRows))_push('employees',empRows);
+    if(await _safe('payroll_weeks',weekRows,'week_key'))_push('payroll_weeks',weekRows,'week_key');
+    if(await _safe('cash_transactions',txnRows))_push('cash_transactions',txnRows);
     // Settings is ONE shared record for every computer (2026-11-19). Before uploading it, fold in the
     // agent test set / house examples another computer may have added since this one loaded —
     // otherwise a computer with an older copy (e.g. rearranging employees on payroll) wiped them.
@@ -4547,8 +4641,16 @@ async function syncToSupabase(){
         const _cs=await sbFetch('settings?select=id,data');
         const _cd=_cs&&_cs[0]&&_cs[0].data;
         if(_cd){
-          const _keep={agentTestSet:db.settings.agentTestSet,agentExamples:db.settings.agentExamples,agentTestDeleted:db.settings.agentTestDeleted,aiEstimates:db.settings.aiEstimates};
-          db.settings.agentTestSet=_cd.agentTestSet||[];db.settings.agentExamples=_cd.agentExamples||[];db.settings.agentTestDeleted=_cd.agentTestDeleted||[];db.settings.aiEstimates=_cd.aiEstimates||[];
+          // Safe sync (2026-12-16): any setting this computer hasn't changed since it loaded takes the
+          // cloud's current value, so an older copy can't put back yesterday's settings. Contacts are
+          // now merged by row like the AI lists (they were missing here, so a stale computer dropped
+          // contacts added elsewhere).
+          try{const _bm=_base.settings&&_base.settings.main;const _bs=_bm?JSON.parse(_bm):null;
+            if(_bs){const _SP={agentTestSet:1,agentExamples:1,agentTestDeleted:1,aiEstimates:1,contacts:1};
+              new Set(Object.keys(_cd).concat(Object.keys(db.settings))).forEach(k=>{if(_SP[k])return;
+                if(_J(db.settings[k])===_J(_bs[k])&&(k in _cd))db.settings[k]=_cd[k];});}}catch(_){}
+          const _keep={agentTestSet:db.settings.agentTestSet,agentExamples:db.settings.agentExamples,agentTestDeleted:db.settings.agentTestDeleted,aiEstimates:db.settings.aiEstimates,contacts:db.settings.contacts};
+          db.settings.agentTestSet=_cd.agentTestSet||[];db.settings.agentExamples=_cd.agentExamples||[];db.settings.agentTestDeleted=_cd.agentTestDeleted||[];db.settings.aiEstimates=_cd.aiEstimates||[];db.settings.contacts=_cd.contacts||[];
           _mergeAgentSettings(_keep);
           _writeLocalCopy();
           if(document.getElementById('ar-results')&&typeof renderAgentResults==='function')try{renderAgentResults();}catch(_){}
@@ -4568,12 +4670,12 @@ async function syncToSupabase(){
     // comment saying it had to be restored from localStorage "otherwise they'd vanish on every
     // reload", which is exactly what eventually happened. Same guarded pattern as hotels.
     const vehicleRows=(db.vehicles||[]).map(v=>({id:v.id,data:v}));
-    if(vehicleRows.length&&!_vehiclesTableMissing){
+    if(vehicleRows.length&&!_vehiclesTableMissing&&await _safe('vehicles',vehicleRows)){
       const _vOp=_pushSideTable('vehicles',vehicleRows);
       if(_vOp)ops.push(_vOp.then(res=>{if(res==='missing')_vehiclesTableMissing=true;}));
     }
     const hotelRows=(db.hotels||[]).map(h=>({id:h.id,data:h}));
-    if(hotelRows.length&&!_hotelsTableMissing){
+    if(hotelRows.length&&!_hotelsTableMissing&&await _safe('hotels',hotelRows)){
       const _hOp=_pushSideTable('hotels',hotelRows);
       if(_hOp)ops.push(_hOp.then(res=>{if(res==='missing')_hotelsTableMissing=true;}));
     }
@@ -4587,6 +4689,7 @@ async function syncToSupabase(){
     await _reconcileDeletes('ai_training',db.aiTraining,_aiTrainingMissing);
     await _reconcileDeletes('hotels',db.hotels,_hotelsTableMissing);
     await _reconcileDeletes('vehicles',db.vehicles,_vehiclesTableMissing);
+    await _reconcileDeletes('cash_transactions',db.cashTransactions,false);   // deleted transactions used to come back
     _lastSyncAt=Date.now();
   }catch(e){console.error('Supabase sync error:',e);}
 }
@@ -5047,6 +5150,7 @@ async function refreshFromSupabase(){
       try{const _ac=_autoCommitReadyDrafts();if(_ac)updated+=_ac;}catch(_){}
       if(_selfHealed)console.log('Refresh self-healed '+_selfHealed+' lead status(es)');
     }catch(e){console.warn('Self-heal during refresh failed:',e);}
+    try{const _sideN=await _refreshSideTables();if(_sideN)updated+=_sideN;}catch(e){console.warn('side-table refresh failed:',e);}
     if(updated>0){
       // Save merged data to localStorage
       _writeLocalCopy();
@@ -5062,6 +5166,9 @@ async function refreshFromSupabase(){
         else if(pageId==='quotes')renderQuotes();
         else if(pageId==='customers')renderCustomers();
         else if(pageId==='calendar')renderCalendar();
+        else if(pageId==='payroll'&&typeof renderEmployees==='function')try{renderEmployees();}catch(_){}
+        else if(pageId==='fleet'&&typeof renderFleet==='function')try{renderFleet();}catch(_){}
+        else if(pageId==='hotels'&&typeof renderHotels==='function')try{renderHotels();}catch(_){}
       }
       showSyncIndicator('↓ Synced '+updated+' update'+(updated>1?'s':''),'rgba(45,90,61,0.85)');
     }
