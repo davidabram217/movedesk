@@ -3593,7 +3593,21 @@ async function loadDB(){
         })();
     _noteCloudQuoteStatuses(quotes);
     db.quotes=_cloudOrLocal(quotes,_LD.quotes);
-    db.employees=_cloudOrLocal(employees,_LD.employees);
+    // Employees (2026-12-16 — cell numbers vanished): the cloud copy always won, so an edit that hadn't
+    // reached the cloud yet, or an older copy uploaded by another computer, wiped it on the next load.
+    // Now this computer's copy is kept when it was edited later than the cloud's, and a phone number
+    // the cloud copy is missing is never thrown away. Kept copies are re-uploaded.
+    db.employees=(function(){
+      const cl=_cloudOrLocal(employees,_LD.employees);
+      if(!Array.isArray(employees)||!Array.isArray(_LD.employees))return cl;
+      let kept=0;
+      const out=cl.map(c=>{const l=_LD.employees.find(x=>x&&x.id===c.id);if(!l)return c;
+        if(l._localEditedAt&&(!c._localEditedAt||l._localEditedAt>c._localEditedAt)){kept++;return l;}
+        if(l.phone&&!c.phone){kept++;return Object.assign({},c,{phone:l.phone});}
+        return c;});
+      if(kept){console.log('Kept '+kept+' employee record(s) from this computer — re-uploading');setTimeout(()=>{try{saveDB();}catch(_){}},1500);}
+      return out;
+    })();
     if(_cloudDown){
       console.warn('Cloud unreachable at startup — loaded everything from the local copy. Uploads are paused.');
       _setCloudOffline(true);
@@ -18670,6 +18684,7 @@ function saveEmployee(){
     mixedTotal:mixedPayroll+mixedCash,
     otThreshold:Number(document.getElementById('emp-ot-threshold').value)||40,
     otCashRate:Number(document.getElementById('emp-ot-cash-rate').value)||0,
+    _localEditedAt:new Date().toISOString(),
   };
   if(editingEmployeeId){const e=db.employees.find(x=>x.id===editingEmployeeId);if(e)Object.assign(e,emp);}
   else db.employees.push({id:uid(),...emp,active:true});
@@ -18692,7 +18707,7 @@ function _empPhoneLinks(e){
 function deactivateEmployee(id){
   if(window._pendingDeleteEmp===id){
     const e=db.employees.find(x=>x.id===id);
-    if(e){e.active=false;saveDB();renderEmployees();showToast(e.name+' deactivated');}
+    if(e){e.active=false;e._localEditedAt=new Date().toISOString();saveDB();renderEmployees();showToast(e.name+' deactivated');}
     window._pendingDeleteEmp=null;
   } else {
     window._pendingDeleteEmp=id;
@@ -18703,7 +18718,7 @@ function deactivateEmployee(id){
 }
 function reactivateEmployee(id){
   const e=db.employees.find(x=>x.id===id);
-  if(e){e.active=true;saveDB();renderEmployees();showToast(e.name+' reactivated');}
+  if(e){e.active=true;e._localEditedAt=new Date().toISOString();saveDB();renderEmployees();showToast(e.name+' reactivated');}
 }
 function renderEmployees(){
   initPayrollDB();
