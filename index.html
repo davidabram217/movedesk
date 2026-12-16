@@ -1665,7 +1665,7 @@ input[type=number]{-moz-appearance:textfield}
         <div class="form-group"><label>Crew leader</label><input type="text" id="cj-crew" placeholder="e.g. John" list="cj-crew-list"><datalist id="cj-crew-list"><option value="John"><option value="Dave"></datalist></div>
         <div class="form-group"><label>Source of job</label><input type="text" id="cj-source" readonly style="background:var(--surface2);color:var(--text2)"></div>
         <div class="form-group"><label>Move hours <span style="font-size:11px;color:var(--text3);font-weight:400">— movers only</span></label><input type="number" id="cj-hours" placeholder="0.0" step="0.5" oninput="cjAggEdited('hours');calcTotal()"></div>
-        <div class="form-group"><label>No. of movers</label><select id="cj-movers"><option value="">—</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
+        <div class="form-group"><label>No. of movers</label><select id="cj-movers"><option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
         <div class="form-group" style="grid-column:span 2"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:500"><input type="checkbox" id="cj-split-crew" onchange="cjToggleSplitCrew()" style="width:auto;margin:0"> Crew size changed between load and unload <span style="font-size:11px;color:var(--text3);font-weight:400">— set hours &amp; rate for each</span></label></div>
         <div class="form-group" id="cj-split-block" style="grid-column:span 2;display:none;padding:12px 14px;background:var(--surface2);border-radius:var(--radius);border:1px solid var(--border2)">
           <div id="cj-move-segs"></div>
@@ -2252,7 +2252,7 @@ input[type=number]{-moz-appearance:textfield}
         <div class="form-group"><label>Crew leader</label><input type="text" id="ecj-crew" placeholder="e.g. John" list="ecj-crew-list"><datalist id="ecj-crew-list"><option value="John"><option value="Dave"></datalist></div>
         <div class="form-group"><label>How did they hear about us? (source)</label><select id="ecj-source"><option value="">Select…</option><option>Yelp</option><option>Google</option><option>ChatGPT</option><option>Referral</option><option>Building</option><option>Realtor</option><option>Stager</option><option>Social media</option><option>Repeat customer</option><option>ZippGo</option><option>Old Folks</option><option>Woodshanti</option><option>Juli Lipprie</option><option>Philippe</option><option>Kuzak</option><option>Storage Out</option><option>Pack Attack</option><option>Moving Company</option><option>Tammy / Libby Organizer</option><option>Unknown</option><option>Other</option></select></div>
         <div class="form-group"><label>Move hours <span style="font-size:11px;color:var(--text3);font-weight:400">— movers only</span></label><input type="number" id="ecj-hours" placeholder="0.0" step="0.5"></div>
-        <div class="form-group"><label>No. of movers</label><select id="ecj-movers"><option value="">—</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
+        <div class="form-group"><label>No. of movers</label><select id="ecj-movers"><option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
         <div class="form-group"><label>Pack hours <span style="font-size:11px;color:var(--text3);font-weight:400">— packers only</span></label><input type="number" id="ecj-pack-hours" placeholder="0.0" step="0.5"></div>
         <div class="form-group"><label>No. of packers</label><select id="ecj-pack-movers"><option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option></select></div>
         <div class="form-group" style="grid-column:span 2"><label>Packing scope <span style="font-size:11px;color:var(--text3);font-weight:400">— used for AI quote training</span></label><select id="ecj-packing"><option value="No">No — just moving</option><option value="Kitchen pack only">Kitchen pack only</option><option value="All breakables">All breakables</option><option value="Partial pack">Partial pack</option><option value="Fragiles only">Fragiles only</option><option value="Full">Full pack</option><option value="Unpack only">Unpack only</option></select></div>
@@ -7138,6 +7138,13 @@ function fmtLoadLocations(l){
 
 function fmtUnloadLocations(l){
   const locs=[];
+  // Internal / on-site move (2026-12-16): no second address — just say so (plus any other drop-offs)
+  if(l&&(l.internalMove||(l.leadId&&_isInternalJob(l)))){
+    const fr=l.from||(l.loads&&l.loads[0]&&l.loads[0].address)||'';
+    const ul=(l.unloads&&l.unloads.length)?l.unloads:[{address:l.to,unit:l.toUnit}].concat((l.extraUnloads||[]));
+    const others=ul.filter(u=>u&&u.address&&!_isInternalAddr(u.address,fr));
+    return [_internalToText(l.toUnit||(ul[0]&&ul[0].unit)||'')].concat(others.map((u,i)=>'Drop-off '+(i+2)+': '+u.address+(u.zip?' '+u.zip:'')+(u.access?'\nAccess: '+u.access:'')+(u.parking?'\nParking: '+u.parking:''))).join('\n');
+  }
   // If moving to CareMore storage, label it clearly
   const storageLabel=CAREMORE_STORAGE_ADDR;
   if(l.unloads&&l.unloads.length){
@@ -7478,7 +7485,7 @@ function saveLead(opts){
       l.sqft=document.getElementById('nl-sqft').value;
       l.storage=(document.getElementById('nl-storage-select')&&document.getElementById('nl-storage-select').value==='yes');
       l.internalMove=(document.getElementById('nl-storage-select')&&document.getElementById('nl-storage-select').value==='internal');
-      if(l.internalMove&&l.from){l.to=l.from;l.toZip=l.fromZip;if(Array.isArray(l.unloads)&&l.unloads[0]){l.unloads[0].address=l.from;l.unloads[0].zip=l.fromZip;}}
+      // (2026-12-16) An internal move no longer copies the pick-up address into the drop-off.
       // l.notes (the customer-facing legacy field) is DEPRECATED. We no longer read from nl-notes
       // (which is hidden) or write to l.notes — the office-notes-only model means there is just ONE
       // notes field per lead and it lives at l.officeNotes. Removed: l.notes=document.getElementById('nl-notes').value.trim()
@@ -8382,7 +8389,20 @@ function _isInternalJob(j){
   const l=j.leadId?(db.leads||[]).find(x=>x.id===j.leadId):null;if(l&&l.internalMove)return true;
   return _isInternalAddr(j.to,j.from);
 }
-function _internalToText(unit){unit=String(unit||'').trim();return 'Same address — internal / on-site move'+(unit?' (to '+(/^\d/.test(unit)?'#':'')+unit+')':'');}
+// 2026-12-16 (David, Sections 1 & 3 unlocked): the drop-off of an internal move is no longer filled in
+// with the pick-up address, and emails / calendar / crew sheet just say "Internal / on-site move only"
+// (with the new unit, if one was typed). _internalToBlock prints that line for the To: of any move
+// that is flagged internal OR whose drop-off is the pick-up street (older, auto-filled jobs).
+function _internalToText(unit){unit=String(unit||'').trim();return 'Internal / on-site move only'+(unit?' (to '+(/^\d/.test(unit)?'#':'')+unit+')':'');}
+function _isInternalCtx(l,bj,q){try{return !!((q&&q.internalMove)||(l&&l.internalMove)||(bj&&(bj.internalMove||_isInternalJob(bj))));}catch(_){return false;}}
+function _internalToBlock(unloads,fromAddr,isInt,unitFb){
+  const ul=(unloads||[]).filter(u=>u&&u.address);
+  const same=ul.filter(u=>_isInternalAddr(u.address,fromAddr));
+  if(!isInt&&!same.length)return null;
+  let out='\nTo: '+_internalToText((same[0]&&same[0].unit)||unitFb||'');
+  ul.filter(u=>!_isInternalAddr(u.address,fromAddr)).forEach((u,i)=>{out+='\nDrop-off '+(i+2)+': '+u.address+(u.unit?' #'+u.unit:'');if(u.access)out+=' · '+u.access;if(u.parking)out+=' · '+u.parking;});
+  return out;
+}
 function buildMoveDetailsBlock(l,bj){
   function _fmtRate(n){return Number(n||0).toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:0});}
   // Locate the most relevant quote for this lead/booking — accepted > sent > any with days
@@ -8423,7 +8443,9 @@ function buildMoveDetailsBlock(l,bj){
       s+='\nDay '+(i+1);
       if(dayDate)s+='\nWhen: '+fmtDateWithDay(dayDate)+dayArrivalLine;
       loads.filter(function(u){return u.address;}).forEach(function(u){s+='\nFrom: '+u.address+(u.unit?' #'+u.unit:'');if(u.access)s+=' · '+u.access;if(u.parking)s+=' · '+u.parking;});
-      if(hasUnloads){unloads.filter(function(u){return u.address;}).forEach(function(u){s+='\nTo: '+(_isInternalAddr(u.address,(loads[0]||{}).address)?_internalToText(u.unit):u.address+(u.unit?' #'+u.unit:''));if(u.access)s+=' · '+u.access;if(u.parking)s+=' · '+u.parking;});}
+      const _intBlk=_internalToBlock(unloads,(loads[0]||{}).address,_isInternalCtx(l,bj,q),(unloads[0]||{}).unit||l?.toUnit||bj?.toUnit||'');
+      if(_intBlk)s+=_intBlk;
+      else if(hasUnloads){unloads.filter(function(u){return u.address;}).forEach(function(u){s+='\nTo: '+u.address+(u.unit?' #'+u.unit:'');if(u.access)s+=' · '+u.access;if(u.parking)s+=' · '+u.parking;});}
       else{s+='\nTo: Load trucks only';}
       s+='\n*Customer responsible for any parking tickets should they be incurred';
       if(day.flatRate){
@@ -8499,7 +8521,9 @@ function buildMoveDetailsBlock(l,bj){
     else if(d.arrivalStart)arrivalLine=', arriving '+d.arrivalStart+(d.arrivalEnd?' – '+d.arrivalEnd:'');
     if(moveDate)s+='\nWhen: '+fmtDateWithDay(moveDate)+arrivalLine;
     loads.filter(function(u){return u.address;}).forEach(function(u,li){s+='\n'+(li===0?'From':'Pickup '+(li+1))+': '+u.address+(u.unit?' #'+u.unit:'');if(u.access)s+=' · '+u.access;if(u.parking)s+=' · '+u.parking;});
-    unloads.filter(function(u){return u.address;}).forEach(function(u,li){s+='\n'+(li===0?'To':'Drop-off '+(li+1))+': '+(_isInternalAddr(u.address,(loads[0]||{}).address)?_internalToText(u.unit):u.address+(u.unit?' #'+u.unit:''));if(u.access)s+=' · '+u.access;if(u.parking)s+=' · '+u.parking;});
+    {const _intBlk=_internalToBlock(unloads,(loads[0]||{}).address,_isInternalCtx(l,bj,q),(unloads[0]||{}).unit||l?.toUnit||bj?.toUnit||'');
+    if(_intBlk)s+=_intBlk;
+    else unloads.filter(function(u){return u.address;}).forEach(function(u,li){s+='\n'+(li===0?'To':'Drop-off '+(li+1))+': '+u.address+(u.unit?' #'+u.unit:'');if(u.access)s+=' · '+u.access;if(u.parking)s+=' · '+u.parking;});}
     if(d.flatRate){
       var flatPrice=Number(d.flatPrice)||0;
       var flatCash=Number(d.flatPriceCash)||0;
@@ -8551,7 +8575,8 @@ function buildMoveDetailsBlock(l,bj){
     const toAddr=l?.to||bj?.to||'';
     const toAcc=l?.accessUnload||bj?.accessUnload||'';
     const toPark=l?.parkingUnload||bj?.parkingUnload||'';
-    if(toAddr){s+='\nTo: '+(_isInternalAddr(toAddr,fromAddr)||(l&&l.internalMove)?_internalToText(l?.toUnit||bj?.toUnit||''):toAddr);if(toAcc)s+=' · '+toAcc;if(toPark)s+=' · '+toPark;}
+    if((l&&l.internalMove)||(bj&&bj.internalMove)||(toAddr&&_isInternalAddr(toAddr,fromAddr))){s+='\nTo: '+_internalToText(l?.toUnit||bj?.toUnit||'');}
+    else if(toAddr){s+='\nTo: '+toAddr;if(toAcc)s+=' · '+toAcc;if(toPark)s+=' · '+toPark;}
     (l?.extraUnloads||bj?.extraUnloads||[]).forEach(function(ex,i){if(ex.address){s+='\nDrop-off '+(i+2)+': '+ex.address;if(ex.access)s+=' · '+ex.access;if(ex.parking)s+=' · '+ex.parking;}});
     if(bj?.rateRegular){
       // When an unload crew is billed separately, the main crew line is the LOAD half and a second
@@ -8671,7 +8696,9 @@ function openConfirmEmail(leadId,bookedJob){
       moveDetailsSection+='\nDay '+(i+1);
       if(dayDate)moveDetailsSection+='\nWhen: '+fmtDateWithDay(dayDate)+dayArrivalLine;
       loads.filter(function(u){return u.address;}).forEach(function(u){moveDetailsSection+='\nFrom: '+u.address+(u.unit?' #'+u.unit:'');});
-      if(hasUnloads){unloads.filter(function(u){return u.address;}).forEach(function(u){moveDetailsSection+='\nTo: '+(_isInternalAddr(u.address,(loads[0]||{}).address)?_internalToText(u.unit):u.address+(u.unit?' #'+u.unit:''));});}
+      const _intBlk=_internalToBlock(unloads,(loads[0]||{}).address,_isInternalCtx(l,bj,q),(unloads[0]||{}).unit||l?.toUnit||bj?.toUnit||'');
+      if(_intBlk)moveDetailsSection+=_intBlk;
+      else if(hasUnloads){unloads.filter(function(u){return u.address;}).forEach(function(u){moveDetailsSection+='\nTo: '+u.address+(u.unit?' #'+u.unit:'');});}
       else{moveDetailsSection+='\nTo: Load trucks only';}
       // Parking-ticket line removed from each day (2026-12-04, Section 3 unlock) — it is printed once,
       // near the bottom after the costs, by the closing lines of the email.
@@ -8770,7 +8797,9 @@ function openConfirmEmail(leadId,bookedJob){
     }
     if(moveDate)moveDetailsSection+='\nWhen: '+fmtDateWithDay(moveDate)+arrivalLine;
     loads.filter(function(u){return u.address;}).forEach(function(u,li){moveDetailsSection+='\n'+(li===0?'From':'Pickup '+(li+1))+': '+u.address+(u.unit?' #'+u.unit:'');if(u.access)moveDetailsSection+=' · '+u.access;if(u.parking)moveDetailsSection+=' · '+u.parking;});
-    unloads.filter(function(u){return u.address;}).forEach(function(u,li){moveDetailsSection+='\n'+(li===0?'To':'Drop-off '+(li+1))+': '+(_isInternalAddr(u.address,(loads[0]||{}).address)?_internalToText(u.unit):u.address+(u.unit?' #'+u.unit:''));if(u.access)moveDetailsSection+=' · '+u.access;if(u.parking)moveDetailsSection+=' · '+u.parking;});
+    {const _intBlk=_internalToBlock(unloads,(loads[0]||{}).address,_isInternalCtx(l,bj,q),(unloads[0]||{}).unit||l?.toUnit||bj?.toUnit||'');
+    if(_intBlk)moveDetailsSection+=_intBlk;
+    else unloads.filter(function(u){return u.address;}).forEach(function(u,li){moveDetailsSection+='\n'+(li===0?'To':'Drop-off '+(li+1))+': '+u.address+(u.unit?' #'+u.unit:'');if(u.access)moveDetailsSection+=' · '+u.access;if(u.parking)moveDetailsSection+=' · '+u.parking;});}
     moveDetailsSection+='\n';
     if(d.flatRate){
       // Flat-rate single day — booking form doesn't override flat-rate amounts (no field for it)
@@ -11010,7 +11039,7 @@ function buildCrewCoverSheet(j,l){
   if(j.date)put('WHEN: '+_csDate(j.date)+(n(j.time)?', arriving between '+n(j.time):''));
   if(n(j.from))put('FROM: '+n(j.from));
   (j.extraLoads||[]).forEach((x,i)=>{if(n(x.address))put('PICKUP '+(i+2)+': '+n(x.address));});
-  if(n(j.to))put('TO: '+(_isInternalJob(j)?_internalToText(j.toUnit).toUpperCase():n(j.to)));
+  if(_isInternalJob(j))put('TO: '+_internalToText(j.toUnit).toUpperCase());else if(n(j.to))put('TO: '+n(j.to));
   (j.extraUnloads||[]).forEach((x,i)=>{if(n(x.address))put('DROP '+(i+2)+': '+n(x.address));});
   gap();
 
@@ -11143,7 +11172,9 @@ function buildCrewCoverSheetDay(j,day,dayNum,totalDays,l){
   gap();
   const _hasDrop=_unloads.some(u=>n(u.address));
   put('UNLOAD');
-  if(!_hasDrop){
+  if(!_hasDrop&&_isInternalJob(j)){
+    put('TO: '+_internalToText(j.toUnit).toUpperCase());
+  }else if(!_hasDrop){
     put('LOAD TRUCKS ONLY \u2014 NO DELIVERY THIS DAY');
   }else{
     _unloads.forEach((x,i)=>{
@@ -18417,6 +18448,7 @@ function globalSearch(val){
     const leads=hist.leads||[];
     const latestJob=[...jobs].sort((a,b)=>(b.date||'').localeCompare(a.date||''))[0];
     const latestLead=[...leads].sort((a,b)=>(b.createdAt||b.date||'').localeCompare(a.createdAt||a.date||''))[0];
+    leads.forEach(x=>{if(x&&x.id)seenKeys.add('lead:'+x.id);});   // 2026-12-16: don't list this customer's leads again below
     const isBooked=db.bookedJobs.some(b=>!b.pendingConfirmation&&((cp&&b.phone===cp)||(b.name||'').toLowerCase()===cn));
     matched.push({custId:c.id,name:c.name,phone:cp,totalJobs:jobs.length,
       totalSpent:jobs.reduce((s,j)=>s+(Number(j.paid)||0),0),latestJob,latestLead,isBooked});
@@ -18493,7 +18525,10 @@ function globalSearch(val){
     if(c.totalSpent>0)sub.push(fmtMoney(c.totalSpent)+' total');
     if(c.latestJob)sub.push('Last: '+fmtDate(c.latestJob.date));
     else if(c.latestLead)sub.push('Lead: '+fmtDate(c.latestLead.date||c.latestLead.createdAt));
-    const clickAction=c.custId
+    // A customer with no jobs yet (just a lead) opens the lead, as the lead's own row used to (2026-12-16)
+    const clickAction=(c.custId&&!c.totalJobs&&c.latestLead&&c.latestLead.id&&!c.isBooked)
+      ?`closeGlobalSearch();showPage('leads');setTimeout(()=>viewLead('${c.latestLead.id}'),100)`
+      :c.custId
       ?`closeGlobalSearch();showPage('customers');setTimeout(()=>viewCustomer('${c.custId}'),100)`
       :c.bookedJobId?`closeGlobalSearch();showPage('booked');setTimeout(()=>viewBookedJob('${c.bookedJobId}'),100)`
       :c.leadId?`closeGlobalSearch();showPage('leads');setTimeout(()=>viewLead('${c.leadId}'),100)`
@@ -19885,10 +19920,12 @@ function _applyQbPaste(q){
 // first pick-up address (unit / floor / access kept editable).
 function _qbInternalChanged(){
   const on=!!(document.getElementById('qb-internal')||{}).checked;
+  // 2026-12-16 (David, Section 1 unlocked): ticking no longer copies the pick-up address into the
+  // drop-off. A drop-off that is just the pick-up street again (an earlier auto-fill) is cleared.
   if(on)(qbDays||[]).forEach(d=>{
-    const ld=(Array.isArray(d.loads)&&d.loads[0])||{address:d.from};
-    if(Array.isArray(d.unloads)){if(!d.unloads[0])d.unloads[0]={};d.unloads[0].address=ld.address||d.from||'';}
-    d.to=ld.address||d.from||'';
+    const ld=(Array.isArray(d.loads)&&d.loads[0])||{address:d.from};const fr=ld.address||d.from||'';
+    if(Array.isArray(d.unloads)&&d.unloads[0]&&d.unloads[0].address&&_isInternalAddr(d.unloads[0].address,fr))d.unloads[0].address='';
+    if(d.to&&_isInternalAddr(d.to,fr))d.to='';
   });
   try{renderQbDays();}catch(_){}
   try{qbAutoSave();}catch(_){}
@@ -25839,12 +25876,14 @@ let nlExtraUnloads=[];
 function toggleCareMoreStorage(val){
   document.getElementById('nl-storage').checked=val==='yes';
   if(val==='internal'){
-    // Internal / on-site move (2026-12-08): the drop-off is the pick-up address. Unit / floor stay
-    // editable for "Apt 2B → Apt 5C" moves.
+    // Internal / on-site move (2026-12-16, David): the drop-off is NOT filled with the pick-up address
+    // any more — not needed, and it made the confirmation email show the address twice. Emails just
+    // say "Internal / on-site move only". A drop-off left over from an earlier auto-fill (same street as
+    // the pick-up, or our warehouse) is cleared; anything else you typed is kept. Unit stays for "→ Apt 5C".
     const g=id=>document.getElementById(id);
-    g('nl-to').value=g('nl-from').value;g('nl-to-zip').value=g('nl-from-zip').value;
-    if(g('nl-to-type')&&g('nl-from-type'))g('nl-to-type').value=g('nl-from-type').value;
-    if(!g('nl-to-notes').value)g('nl-to-notes').value='Internal / on-site move';
+    const t=(g('nl-to')||{}).value||'';
+    if(t&&(_isInternalAddr(t,(g('nl-from')||{}).value)||/925 Palou/i.test(t))){g('nl-to').value='';g('nl-to-zip').value='';
+      if(g('nl-to-notes')&&/^(internal \/ on-site move|CareMore Moving & Storage warehouse)$/i.test(g('nl-to-notes').value))g('nl-to-notes').value='';}
     return;
   }
   if(val==='yes'){
