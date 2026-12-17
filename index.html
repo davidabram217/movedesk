@@ -24748,6 +24748,17 @@ function _aiSaveFilter(){
   else if(prev&&[...sel.options].some(o=>o.value===prev))sel.value=prev;
   const c=document.getElementById('ai-save-count');if(c)c.textContent=words.length?'':all.length+' leads and jobs, A–Z. Type a name above to narrow the list.';
 }
+// A saved estimate's price for the WHOLE plan, pack day(s) included (2026-12-17). Older split estimates
+// saved only the move day's total: their pack-day labour is added back from the saved pack hours,
+// packers and per-mover rate.
+function _aiEstTotals(e){
+  if(!e)return null;
+  if(Number(e.planTotalMin)||Number(e.planTotalMax))return [Number(e.planTotalMin)||Number(e.planTotalMax),Number(e.planTotalMax)||Number(e.planTotalMin),true];
+  let lo=Number(e.totalMin)||0,hi=Number(e.totalMax)||lo;
+  if(e.pack&&Number(e.rate)>0&&Number(e.men)>0){const per=Number(e.rate)/Number(e.men)*(Number(e.pack.packers)||3),pd=Number(e.pack.packDays)||Number(e.packDays)||1;
+    lo+=Math.round((Number(e.pack.dayLo)||0)*pd*per);hi+=Math.round((Number(e.pack.dayHi)||0)*pd*per);return [lo,hi,true];}
+  return (lo||hi)?[lo,hi,false]:null;
+}
 function saveAIEstimate(){
   const E=window._aiLastEst;if(!E){showToast('Generate an estimate first.');return;}
   const sel=document.getElementById('ai-save-lead');const v=sel?sel.value:'';
@@ -24767,7 +24778,7 @@ function saveAIEstimate(){
   const i=E.inputs||{};
   const rec={id:uid(),savedAt:now,_editedAt:now,leadId:lead?lead.id:null,leadName:who,bookedJobId:bj?bj.id:null,completedJobId:cj?cj.id:null,lookingBack:!!cj,heldOut:!!(cj&&_aiHoldOut&&_aiHoldOut.has(cj.id)),
     inputs:{size:i.size,vaults:i.vaults,sqft:i.sqft,moveType:i.moveType,packing:i.packing,accessLoad:i.accessLoad,accessUnload:i.accessUnload,internal:!!i.internal,loadZip:i.loadZip,unloadZip:i.unloadZip,loadZip2:i.loadZip2||'',unloadZip2:i.unloadZip2||'',accessLoad2:i.accessLoad2||'',accessUnload2:i.accessUnload2||'',containerSize:i.containerSize},
-    men:E.men,rate:E.rate,low:E.low,high:E.high,estDays:E.estDays,totalMin:E.totalMin,totalMax:E.totalMax,
+    men:E.men,rate:E.rate,low:E.low,high:E.high,estDays:E.estDays,totalMin:E.totalMin,totalMax:E.totalMax,planTotalMin:E.planTotalMin||null,planTotalMax:E.planTotalMax||null,
     rawMid:E.rawMid,drive:E.drive,calib:E.calib,split:E.split,packDays:E.packDays,packMaterials:Number(E.packMaterials)||0,pack:E.split&&window._aiLastPack?{...window._aiLastPack}:null,usedVideo:E.usedVideo,videoVaults:E.videoVaults,curated:E.curated,actualHours:null};
   if(cj&&_aiEstList().some(x=>x.completedJobId===cj.id)&&!confirm(who+' already has a saved estimate. Save this one too?'))return;
   if(!cj&&lead&&_aiEstList().some(x=>x.leadId===lead.id&&!_aiEstActual(x))&&!confirm(lead.name+' already has a saved estimate waiting for its job. Save this one too?'))return;
@@ -25476,6 +25487,9 @@ function _aiAfterMoveQuote(m){
   const totalDays=packDays+m.estDays;
   const fees=(m.fuel||0)+(m.packingMaterials||0)+(m.matFee||0);
   const totLo=labLo+fees,totHi=labHi+fees;
+  // Whole-plan price (2026-12-17 — Cammie Kirby: a split estimate showed only the MOVE day's price, so the
+  // pack-day plan looked cheaper than the one-day plan). Saved with the estimate as planTotalMin/Max.
+  if(window._aiLastEst&&packDays&&!(P&&P.none)){window._aiLastEst.planTotalMin=Math.round(totLo);window._aiLastEst.planTotalMax=Math.round(totHi);}
   const plan=`<div style="margin-bottom:16px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface)">
     <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px;margin-bottom:6px"><div style="font-size:13px;font-weight:600">📅 Day plan · ${totalDays} day${totalDays>1?'s':''}</div><div style="text-align:right"><div style="font-size:20px;font-weight:700;color:var(--accent)">${money(totLo)} — ${money(totHi)}</div><div style="font-size:10.5px;color:var(--text3)">whole job, incl. fuel${m.matFee?' + standard materials':''}${m.packingMaterials?' + packing materials':''}</div></div></div>
     <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="${th}">Day</th><th style="${th}">Work</th><th style="${th}">Crew</th><th style="${th}">Hours</th><th style="${th};text-align:right">Labour</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
@@ -26531,7 +26545,7 @@ function _cjQuoteOnFileHTML(j){
   const _aiRows=_ais.map(e=>{
     const parts=[(e.men?e.men+' movers':''),((e.low||e.high)?e.low+'–'+e.high+' hrs'+(e.split?' move day':''):''),
       (e.pack?'+ pack day '+e.pack.dayLo+'–'+e.pack.dayHi+' hrs'+(e.pack.packers?' ('+e.pack.packers+' packers)':''):''),
-      ((e.totalMin||e.totalMax)?money(e.totalMin)+'–'+money(e.totalMax):''),(e.inputs&&e.inputs.internal?'internal / on-site':''),(e.usedVideo?'📹 video':'')].filter(Boolean).join(' · ');
+      (function(){const t=_aiEstTotals(e);return t?money(t[0])+'–'+money(t[1])+(t[2]?' total incl. pack day':''):'';})(),(e.inputs&&e.inputs.internal?'internal / on-site':''),(e.usedVideo?'📹 video':'')].filter(Boolean).join(' · ');
     return '<div style="padding:5px 0;border-top:1px solid var(--border2)"><span class="badge pill-purple">🤖 AI estimate</span> <span style="color:var(--text2)">saved '+esc(fmtDate(String(e.savedAt||'').slice(0,10)))+'</span>'
       +(e.excluded?' <span class="badge pill-gray" title="'+esc(e.excludedWhy||'')+'">Not counted</span>':'')
       +(_ais.length>1?' <button type="button" class="btn btn-sm" style="font-size:10.5px;padding:2px 8px" onclick="_cjAiExcludeToggle(\''+esc(e.id)+'\',\''+esc(j.id)+'\')">'+(e.excluded?'↺ Count it again':'✕ Don\u2019t count this one')+'</button>':'')
