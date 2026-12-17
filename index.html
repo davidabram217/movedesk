@@ -26501,11 +26501,17 @@ function _cjQuoteOnFileHTML(j){
     .sort((a,b)=>String(b.acceptedAt||b.sentAt||b.createdAt||'').localeCompare(String(a.acceptedAt||a.sentAt||a.createdAt||''))):[];
   let qi=null;try{qi=resolveQuotedInfo({...j,bookedJobId:j.id});}catch(e){}
   const money=n=>'$'+Math.round(Number(n)).toLocaleString();
+  // Two quotes both "accepted" (2026-12-17 — Cammie Kirby: a 2-day quote marked accepted, then the 1-day
+  // quote she really chose). The chosen one is the booking's quote if it names one, else the most
+  // recently accepted; any other accepted quote shows as "Not chosen" so it doesn't look like both.
+  const _acc=qs.filter(q=>q.status==='accepted');
+  const _chosenId=_acc.length>1?(((j.quoteId&&_acc.find(q=>q.id===j.quoteId))||_acc[0]).id):null;
   const rows=qs.map(q=>{
     const d=(q.days||[])[0]||{};const days=(q.days||[]).length;
     const bits=[d.crew?d.crew+' movers':'',d.rate?'$'+d.rate+'/hr':'',(d.hrsMin||d.hrsMax)?(d.hrsMin||'?')+'–'+(d.hrsMax||'?')+' hrs':'',days>1?days+' days':'',q.flatRate||q.isFlat?'flat rate':''].filter(Boolean).join(' · ');
-    const when=q.acceptedAt?'accepted '+fmtDate(q.acceptedAt):(q.sentAt?'sent '+fmtDate(q.sentAt):(q.createdAt?'made '+fmtDate(q.createdAt):''));
-    const badge=q.status==='accepted'?'<span class="badge pill-green">Accepted</span>':(q.status==='sent'?'<span class="badge pill-blue">Sent</span>':'<span class="badge pill-gray">'+esc(q.status||'')+'</span>');
+    const when=(_chosenId&&q.status==='accepted'&&q.id!==_chosenId)?'was marked accepted '+fmtDate(q.acceptedAt||''):q.acceptedAt?'accepted '+fmtDate(q.acceptedAt):(q.sentAt?'sent '+fmtDate(q.sentAt):(q.createdAt?'made '+fmtDate(q.createdAt):''));
+    const _notChosen=_chosenId&&q.status==='accepted'&&q.id!==_chosenId;
+    const badge=_notChosen?'<span class="badge pill-gray" title="Also marked accepted, but the other accepted quote is the one she went with">Not chosen</span>':q.status==='accepted'?'<span class="badge pill-green">Accepted'+(_chosenId?' \u2014 chosen':'')+'</span>':(q.status==='sent'?'<span class="badge pill-blue">Sent</span>':'<span class="badge pill-gray">'+esc(q.status||'')+'</span>');
     return '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;padding:5px 0;border-top:1px solid var(--border2)">'
       +'<div>'+badge+' <span style="color:var(--text2)">'+esc(when)+'</span><div style="font-size:12px">'+esc(bits||'—')+'</div></div>'
       +'<button type="button" class="btn btn-sm" onclick="previewQuoteFromList(\''+esc(q.id)+'\')">View quote</button></div>';}).join('');
@@ -26526,7 +26532,10 @@ function _cjQuoteOnFileHTML(j){
     const parts=[(e.men?e.men+' movers':''),((e.low||e.high)?e.low+'–'+e.high+' hrs'+(e.split?' move day':''):''),
       (e.pack?'+ pack day '+e.pack.dayLo+'–'+e.pack.dayHi+' hrs'+(e.pack.packers?' ('+e.pack.packers+' packers)':''):''),
       ((e.totalMin||e.totalMax)?money(e.totalMin)+'–'+money(e.totalMax):''),(e.inputs&&e.inputs.internal?'internal / on-site':''),(e.usedVideo?'📹 video':'')].filter(Boolean).join(' · ');
-    return '<div style="padding:5px 0;border-top:1px solid var(--border2)"><span class="badge pill-purple">🤖 AI estimate</span> <span style="color:var(--text2)">saved '+esc(fmtDate(String(e.savedAt||'').slice(0,10)))+'</span><div style="font-size:12px">'+esc(parts||'—')+'</div></div>';}).join('');
+    return '<div style="padding:5px 0;border-top:1px solid var(--border2)"><span class="badge pill-purple">🤖 AI estimate</span> <span style="color:var(--text2)">saved '+esc(fmtDate(String(e.savedAt||'').slice(0,10)))+'</span>'
+      +(e.excluded?' <span class="badge pill-gray" title="'+esc(e.excludedWhy||'')+'">Not counted</span>':'')
+      +(_ais.length>1?' <button type="button" class="btn btn-sm" style="font-size:10.5px;padding:2px 8px" onclick="_cjAiExcludeToggle(\''+esc(e.id)+'\',\''+esc(j.id)+'\')">'+(e.excluded?'↺ Count it again':'✕ Don\u2019t count this one')+'</button>':'')
+      +'<div style="font-size:12px">'+esc(parts||'—')+'</div></div>';}).join('');
   if(_ais.length&&!qs.length&&!(rough||textSent)){head='🤖 AI estimate only';}
   else if(_ais.length)head+=' · 🤖 '+_ais.length+' AI estimate'+(_ais.length>1?'s':'');
   return '<div style="background:'+tone+';border-radius:var(--radius);padding:10px 12px;margin-bottom:14px;font-size:12.5px">'
@@ -26535,7 +26544,16 @@ function _cjQuoteOnFileHTML(j){
     +(textSent&&qs.length?'<div style="font-size:12px;margin-top:3px">💬 Also marked as quote sent by text</div>':'')
     +(!lead?'<div style="font-size:12px;margin-top:3px;color:var(--text2)">This job isn’t linked to a lead, so quotes can’t be looked up.</div>':'')
     +rows+_aiRows
-    +(_ais.length?'<div style="font-size:11px;color:var(--text3);margin-top:4px">The AI estimate is compared with this job automatically once it’s completed (🎯 AI accuracy).</div>':'')+'</div>';
+    +(_ais.length?'<div style="font-size:11px;color:var(--text3);margin-top:4px">The AI estimate is compared with this job automatically once it’s completed (🎯 AI accuracy).'
+      +(_ais.filter(e=>!e.excluded).length>1?' <strong>Each saved estimate is scored separately</strong> — if these are two tries at the same quote, tick ✕ on the one you didn\u2019t use so the job isn\u2019t counted twice.':'')+'</div>':'')+'</div>';
+}
+// ✕ Don't count this AI estimate, from the completion form (2026-12-17) — same flag as "Job changed — don't compare".
+function _cjAiExcludeToggle(eid,jobId){
+  const e=(typeof _aiEstList==='function'?_aiEstList():[]).find(x=>x.id===eid);if(!e)return;
+  if(!e.excluded){e.excluded=true;e.excludedWhy='Second try at the same estimate — the other one is counted';}else{e.excluded=false;e.excludedWhy='';}
+  e._editedAt=new Date().toISOString();saveDB();try{if(typeof renderAIAccuracy==='function')renderAIAccuracy();}catch(_){}
+  const j=(db.bookedJobs||[]).find(x=>x.id===jobId);
+  ['cj-quote-onfile','cjmd-quote-onfile'].forEach(id=>{const el=document.getElementById(id);if(el&&el.innerHTML&&j)el.innerHTML=_cjQuoteOnFileHTML(j);});
 }
 (function(){
   const fill=(id,jobId)=>{try{const el=document.getElementById(id);const j=(db.bookedJobs||[]).find(x=>x.id===jobId);if(el)el.innerHTML=j?_cjQuoteOnFileHTML(j):'';}catch(e){console.warn('quote on file',e);}};
