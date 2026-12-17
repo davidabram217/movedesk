@@ -7150,7 +7150,7 @@ function resolveQuotedInfo(j){
   if(j&&j.accuracyQuoteId)fq=(db.quotes||[]).find(q=>q.id===j.accuracyQuoteId)||null;
   if(!fq&&lead){
     // Quote options (2026-12-02): an option the customer did not choose is never the quote of record.
-    const _ls=(db.quotes||[]).filter(q=>q.leadId===lead.id&&!(typeof _qOptNotChosen==='function'&&_qOptNotChosen(q)));
+    const _ls=(db.quotes||[]).filter(q=>q.leadId===lead.id&&!(typeof _qOptNotChosen==='function'&&_qOptNotChosen(q))&&!_qSuperseded(q));
     // Use the MOST RECENTLY EDITED quote for the lead, regardless of status. savedAt is stamped on every
     // save (drafts included), so this picks the latest version worked on - exactly what the Quotes page
     // shows. A quote revised after booking (e.g. 2-4h bumped to 3-5h) is a newer record; preferring the
@@ -7206,6 +7206,27 @@ function resolveQuotedInfo(j){
 // on the invoice, in the total and in what's owed — but it is NOT moving revenue: income, revenue,
 // average job value, source value and quote accuracy leave it out, and it's shown on its own line.
 // The storage share of a part-paid bill is in proportion to the bill.
+// ── Two accepted quotes in one options email (2026-12-17 — Cammie Kirby) ───────────────────────────
+// Option B (2-day) was marked accepted Dec 3, then Option A (1-day, what she chose) Dec 5. Accepted
+// quotes can't be changed afterwards, so both stay "accepted". Within one options group, an accepted
+// option is SUPERSEDED when another option in the group was accepted later — it's never the quote of
+// record (quote accuracy, AI comparison, AI training). Quotes outside an options group are untouched.
+function _qSuperseded(q){
+  try{if(!q||q.status!=='accepted'||typeof _qOptGroupOf!=='function')return false;
+    const g=_qOptGroupOf(q);if(!g)return false;const t=String(q.acceptedAt||'');
+    return (g.quoteIds||[]).some(id=>{if(id===q.id)return false;const x=(db.quotes||[]).find(z=>z&&z.id===id);return !!(x&&x.status==='accepted'&&String(x.acceptedAt||'')>t);});
+  }catch(_){return false;}
+}
+// The quote of record for a lead (completion + AI training): the booking's quote if it's still current,
+// else the latest-accepted current quote, else the latest sent, else the first.
+function _quoteOfRecord(lead,bj){
+  if(!lead)return null;const qs=(db.quotes||[]).filter(q=>q&&q.leadId===lead.id&&!q.deleted);
+  const ok=q=>!_qSuperseded(q)&&!(typeof _qOptNotChosen==='function'&&_qOptNotChosen(q));
+  const byBk=bj&&bj.quoteId?qs.find(q=>q.id===bj.quoteId&&ok(q)&&q.status==='accepted'):null;if(byBk)return byBk;
+  const acc=qs.filter(q=>q.status==='accepted'&&ok(q)).sort((a,b)=>String(b.acceptedAt||'').localeCompare(String(a.acceptedAt||'')));if(acc[0])return acc[0];
+  const sent=qs.filter(q=>q.status==='sent'&&ok(q)).sort((a,b)=>String(b.sentAt||'').localeCompare(String(a.sentAt||'')));if(sent[0])return sent[0];
+  return qs[0]||null;
+}
 function _isStorageCharge(m){return !!(m&&(m.storage||/\bstorage\b|vault rent/i.test(String(m.label||''))));}
 function _jobStorageAmt(j){return Math.round((Array.isArray(j&&j.miscCharges)?j.miscCharges:[]).filter(_isStorageCharge).reduce((a,m)=>a+(Number(m.amount)||0),0)*100)/100;}
 function _movPaid(j){const p=Number(j&&j.paid)||0,t=Number(j&&j.total)||0,st=_jobStorageAmt(j);if(!st)return p;if(t<=0)return Math.max(0,p-st);return Math.max(0,Math.round(p*(1-Math.min(1,st/t))*100)/100);}
@@ -14535,7 +14556,7 @@ function confirmComplete(paymentState){const labour=document.getElementById('cj-
   const vaults=document.getElementById('cj-vaults').value;
   // Find the original quote for this job
   const lead=j?db.leads.find(l=>l.id===j.leadId):null;
-  const originalQuote=lead?db.quotes.find(q=>q.leadId===lead.id):null;
+  const originalQuote=_quoteOfRecord(lead,j);   // was the lead's FIRST quote (2026-12-17)
   // Track the rate context: what was quoted, what's the cash discount, what was actually charged.
   // This lets us understand later whether the customer paid cash rate or regular rate.
   const _quotedRate=j?Number(j.rateRegular)||(originalQuote?Number(originalQuote.days?.[0]?.rate):null):null;
@@ -14819,7 +14840,7 @@ function saveJobForAI(completedJobId){
   // Find linked booked job and lead for quote data
   const booked=db.bookedJobs.find(x=>x.id===j.bookedJobId)||null;
   const lead=db.leads.find(l=>l.id===(booked?.leadId||j.leadId))||null;
-  const originalQuote=lead?db.quotes.find(q=>q.leadId===lead.id):null;
+  const originalQuote=_quoteOfRecord(lead,booked);   // was the lead's FIRST quote (2026-12-17)
   db.aiTraining.push({
     id:uid(),
     completedJobId:j.id,
@@ -17237,7 +17258,7 @@ function renderAnalytics(){
       if(!_lead0&&j.leadId)_lead0=db.leads.find(l=>l.id===j.leadId)||null;
       if(!_lead0&&j.name&&!j.leadId)_lead0=db.leads.find(l=>l.name===j.name&&l.date===j.date)||db.leads.find(l=>l.name===j.name);
       if(_lead0){
-        const qa=(db.quotes||[]).find(q=>q.leadId===_lead0.id&&q.status==='accepted'&&q.totalMin&&q.totalMax);
+        const qa=(db.quotes||[]).find(q=>q.leadId===_lead0.id&&q.status==='accepted'&&q.totalMin&&q.totalMax&&!_qSuperseded(q));
         if(qa)return{quote:qa,source:'accepted'};
       }
     }
@@ -17256,7 +17277,7 @@ function renderAnalytics(){
         ||db.leads.find(l=>l.name===j.name);
     }
     if(lead){
-      const q2=(db.quotes||[]).find(q=>q.leadId===lead.id&&q.status==='accepted'&&q.totalMin&&q.totalMax)
+      const q2=(db.quotes||[]).find(q=>q.leadId===lead.id&&q.status==='accepted'&&q.totalMin&&q.totalMax&&!_qSuperseded(q))
         ||(db.quotes||[]).find(q=>q.leadId===lead.id&&q.totalMin&&q.totalMax&&!_qOptNotChosen(q));
       if(q2)return{quote:q2,source:'lead'};
     }
@@ -22477,6 +22498,17 @@ function buildReceiptInvoiceHTML(j,opts){
     rows+=`<tr style="background:#f9f9f9"><td colspan="2" style="padding:6px 8px;font-size:11px;color:#888;border-bottom:1px solid #eee">Additional fees</td></tr>`;
   } else {
     // Single day — original format
+    // Crew changed during the day (2026-12-17): one line per part — "Labour — Load · 7 movers × 4.25 hrs @ $455/hr".
+    const _sgs=(j.splitCrew&&Array.isArray(j.moveSegments))?j.moveSegments.filter(g=>g&&Number(g.hours)>0):[];
+    if(_sgs.length>1){
+      const _r=v=>{v=Number(v)||0;return Math.abs(v-Math.round(v))<0.005?String(Math.round(v)):v.toFixed(2);};
+      let _sum=0;
+      _sgs.forEach((g,gi)=>{const amt=Math.round(Number(g.hours)*(Number(g.rate)||0)*100)/100;_sum+=amt;
+        const nm=(typeof _CJ_SEG_LABELS!=='undefined'&&_CJ_SEG_LABELS[gi])||('Part '+(gi+1));
+        rows+=`<tr><td style="padding:10px 8px;border-bottom:1px solid #eee;font-size:13.5px">Labour \u2014 ${nm}${gi===0&&_labDesc?' \u00b7 '+_escD(_labDesc):''}<br><span style="font-size:11.5px;color:#888">${Number(g.movers)?g.movers+' movers \u00d7 ':''}${g.hours} hrs${Number(g.rate)?' @ $'+_r(g.rate)+'/hr':''}</span></td><td style="padding:10px 8px;border-bottom:1px solid #eee;font-size:13.5px;text-align:right;font-weight:500">${fmtMoney(amt)}</td></tr>`;});
+      const _adj=Math.round(((Number(j.feeLabour)||0)-_sum)*100)/100;
+      if(Number(j.feeLabour)>0&&Math.abs(_adj)>=1)addRow(_adj<0?'Labour adjustment':'Additional labour',_adj);
+    } else
     if(j.hours&&j.hourlyRateCharged){
       rows+=`<tr><td style="padding:10px 8px;border-bottom:1px solid #eee;font-size:13.5px">${_labDesc?'Labour \u2014 '+_escD(_labDesc)+'<br><span style="font-size:11.5px;color:#888">'+j.hours+' hrs @ $'+j.hourlyRateCharged+'/hr</span>':'Labour — '+j.hours+' hrs @ $'+j.hourlyRateCharged+'/hr'}</td><td style="padding:10px 8px;border-bottom:1px solid #eee;font-size:13.5px;text-align:right;font-weight:500">${fmtMoney(j.feeLabour||j.hours*j.hourlyRateCharged)}</td></tr>`;
     } else { addRow(_labDesc?'Labour \u2014 '+_escD(_labDesc):'Labour',j.feeLabour); }
@@ -24599,8 +24631,21 @@ function _aiEstActualFromJob(e,cj){
     return hW>0?{h:hW,src:'whole job — packed and moved the same day',cjId:cj.id,date:cj.date,men:Number(trW&&trW.moveMen)||Number(cj.moveMen)||Number(cj.movers)||null,wholeJob:true}:null;
   }
   const tr=getJobTrainingData().find(r=>r&&r.completedJobId===cj.id&&Number(r.actualHours)>0);
-  const h=tr?Number(tr.actualHours):Number(cj.hours)||0;
-  return h>0?{h,src:'from completed job',cjId:cj.id,date:cj.date,men:Number(tr&&tr.moveMen)||Number(cj.moveMen)||Number(cj.movers)||null}:null;
+  let h=tr?Number(tr.actualHours):Number(cj.hours)||0;
+  let _men=Number(tr&&tr.moveMen)||Number(cj.moveMen)||Number(cj.movers)||null;
+  // Crew changed during the day (2026-12-17 — Cammie Kirby: 7 movers load 4.25 h, 5 unload 3.25 h): score
+  // against the hour-weighted crew (≈6), not the largest crew, so the AI's crew conversion is fair.
+  {const _sg=((tr&&tr.splitCrew&&tr.moveSegments)||(cj.splitCrew&&cj.moveSegments)||[]).filter(g=>g&&Number(g.hours)>0&&Number(g.movers)>0);
+   if(_sg.length>1){const _hh=_sg.reduce((a,g)=>a+Number(g.hours),0);if(_hh>0)_men=Math.round(_sg.reduce((a,g)=>a+Number(g.movers)*Number(g.hours),0)/_hh);}}
+  // A one-day pack-and-move estimate covers the packing too (2026-12-17 — Cammie Kirby: the AI's 8.5–10.5 hrs
+  // included her kitchen packing, but was compared with the 7.25 move hours only). Same-day packing
+  // hours are added, converted to the move crew's time (packer-hours ÷ movers) — as AI training does.
+  const _ph=Number(tr&&tr.packHoursActual)||0;
+  if(h>0&&_ph>0&&!cj.multiDay&&e&&!e.split&&typeof _aiPackScope==='function'&&_aiPackScope(e.inputs&&e.inputs.packing)>0){
+    const mm=_men||3,pm=Number(tr&&tr.packMen)||mm;
+    return {h:Math.round((h+_ph*pm/mm)*100)/100,src:'from completed job — moving '+h+' h + same-day packing',cjId:cj.id,date:cj.date,men:_men};
+  }
+  return h>0?{h,src:'from completed job',cjId:cj.id,date:cj.date,men:_men}:null;
 }
 function _aiEstActualPack(e){
   const a=_aiEstActual(e);if(!a||!a.cjId)return null;
@@ -24639,7 +24684,7 @@ function _aiEstYourQuote(e){
     // after the pack day(s) — not the whole quote, which includes the packing.
     if(e.split){
       const lid=e.leadId||(cj&&cj.leadId)||(bj&&bj.leadId);
-      const qs=(db.quotes||[]).filter(q=>q&&q.leadId===lid&&(q.status==='accepted'||q.status==='sent')&&Array.isArray(q.days)&&q.days.length>1)
+      const qs=(db.quotes||[]).filter(q=>q&&q.leadId===lid&&(q.status==='accepted'||q.status==='sent')&&!_qSuperseded(q)&&Array.isArray(q.days)&&q.days.length>1)
         .sort((a,b)=>(b.status==='accepted')-(a.status==='accepted')||String(b.sentAt||'').localeCompare(String(a.sentAt||'')));
       const q=qs[0];
       if(q){const mv=q.days.slice(Math.min(q.days.length-1,Math.max(1,e.packDays||1)));
