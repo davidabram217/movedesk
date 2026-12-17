@@ -1938,7 +1938,14 @@ input[type=number]{-moz-appearance:textfield}
         <div class="modal-title" id="view-modal-title">Details</div>
         <div id="view-modal-status" style="margin-top:5px"></div>
       </div>
-      <button class="modal-close" onclick="closeModal('view')">✕</button>
+      <div style="display:flex;align-items:center;gap:6px">
+        <div id="view-lead-nav" style="display:none;align-items:center;gap:4px">
+          <button class="btn btn-secondary btn-sm" id="view-lead-prev" onclick="leadNavStep(-1)" title="Previous lead (← key)" style="padding:4px 10px;font-size:15px;line-height:1">‹</button>
+          <span id="view-lead-pos" style="font-size:11.5px;color:var(--text3);min-width:52px;text-align:center"></span>
+          <button class="btn btn-secondary btn-sm" id="view-lead-next" onclick="leadNavStep(1)" title="Next lead (→ key)" style="padding:4px 10px;font-size:15px;line-height:1">›</button>
+        </div>
+        <button class="modal-close" onclick="closeModal('view')">✕</button>
+      </div>
     </div>
     <div class="modal-body" id="view-modal-body"></div>
     <div class="modal-footer" id="view-modal-footer"></div>
@@ -5957,7 +5964,38 @@ function applyBookingExtract(ex){
   if(typeof bjAutoSave==='function')bjAutoSave();
 }
 
+// ── Previous / next lead arrows (2026-12-17) ───────────────────────────────────────────────────
+// In a lead's details, ‹ › (or the ← → keys) step to the previous / next lead in the list you
+// opened it from, in the same order and with the same search / filters. Hidden when the lead
+// wasn't opened from a list (e.g. from global search), and for booked / completed job details.
+function _leadNavIds(){
+  const pg=document.querySelector('.page.active');if(!pg)return [];
+  const ids=[];const seen={};
+  pg.querySelectorAll('[onclick*="viewLead("]').forEach(el=>{const m=String(el.getAttribute('onclick')||'').match(/viewLead\('([^']+)'\)/);
+    if(m&&!seen[m[1]]){seen[m[1]]=1;ids.push(m[1]);}});
+  return ids;
+}
+function _leadNavUpdate(id){
+  const nav=document.getElementById('view-lead-nav');if(!nav)return;
+  const ids=window._leadNavList=_leadNavIds();const i=ids.indexOf(id);window._leadNavCur=id;
+  if(i<0||ids.length<2){nav.style.display='none';return;}
+  nav.style.display='flex';
+  document.getElementById('view-lead-pos').textContent=(i+1)+' of '+ids.length;
+  document.getElementById('view-lead-prev').disabled=i<=0;document.getElementById('view-lead-next').disabled=i>=ids.length-1;
+}
+function leadNavStep(d){
+  const ids=window._leadNavList||[];const i=ids.indexOf(window._leadNavCur);const nx=ids[i+d];if(i<0||!nx)return;
+  window._leadNavOpening=true;try{viewLead(nx);}finally{window._leadNavOpening=false;}
+  const m=document.querySelector('#modal-view .modal');if(m)m.scrollTop=0;
+}
+document.addEventListener('keydown',function(e){
+  const mv=document.getElementById('modal-view');if(!mv||!mv.classList.contains('open'))return;
+  const nav=document.getElementById('view-lead-nav');if(!nav||nav.style.display==='none')return;
+  const t=e.target;if(t&&(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||t.isContentEditable))return;
+  if(e.key==='ArrowLeft'){e.preventDefault();leadNavStep(-1);}else if(e.key==='ArrowRight'){e.preventDefault();leadNavStep(1);}
+});
 function openModal(n){
+  if(n==='view'&&!window._leadViewOpening){const _nv=document.getElementById('view-lead-nav');if(_nv)_nv.style.display='none';}
   // Restore a New Lead draft as the form opens, and start autosaving it (2026-08-19).
   if(n==='new-lead'){
     setTimeout(function(){
@@ -8403,7 +8441,7 @@ document.getElementById('view-modal-footer').innerHTML=`
     </div>
     <div style="display:flex;justify-content:flex-end">${footerBtnRight}</div>
   </div>`;
-openModal('view');}catch(err){console.error('viewLead failed for id',id,err);showToast('⚠ Could not open this lead — '+(err&&err.message?err.message:'unknown error')+' (check console)');}}
+window._leadViewOpening=true;try{openModal('view');}finally{window._leadViewOpening=false;}try{_leadNavUpdate(id);}catch(_){}}catch(err){console.error('viewLead failed for id',id,err);showToast('⚠ Could not open this lead — '+(err&&err.message?err.message:'unknown error')+' (check console)');}}
 
 function removePhantomBooked(bookedId,leadId){
   const j=(db.bookedJobs||[]).find(x=>x.id===bookedId);
