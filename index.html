@@ -796,13 +796,13 @@ input[type=number]{-moz-appearance:textfield}
               <div class="form-group"><label>Access at load</label>
                 <select id="ai-access-load" onchange="saveAIQuoteDraft()">
                   <option value="">Select…</option>
-                  <option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Not sure yet</option>
+                  <option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Multi-level home</option><option>Not sure yet</option>
                 </select>
               </div>
               <div class="form-group"><label>Access at unload</label>
                 <select id="ai-access-unload" onchange="saveAIQuoteDraft()">
                   <option value="">Select…</option>
-                  <option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Not sure yet</option>
+                  <option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Multi-level home</option><option>Not sure yet</option>
                 </select>
               </div>
               <div class="form-group"><label>Load zip code</label>
@@ -817,13 +817,13 @@ input[type=number]{-moz-appearance:textfield}
                 <input type="text" id="ai-load-zip2" placeholder="e.g. 94110" maxlength="5" oninput="saveAIQuoteDraft()">
               </div>
               <div class="form-group ai-stop2"><label>Access at 2nd pickup</label>
-                <select id="ai-access-load2" onchange="saveAIQuoteDraft()"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Not sure yet</option></select>
+                <select id="ai-access-load2" onchange="saveAIQuoteDraft()"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Multi-level home</option><option>Not sure yet</option></select>
               </div>
               <div class="form-group ai-stop2"><label>2nd drop-off zip <span style="font-size:10.5px;color:var(--text3);font-weight:400">— optional</span></label>
                 <input type="text" id="ai-unload-zip2" placeholder="e.g. 94124" maxlength="5" oninput="saveAIQuoteDraft()">
               </div>
               <div class="form-group ai-stop2"><label>Access at 2nd drop-off</label>
-                <select id="ai-access-unload2" onchange="saveAIQuoteDraft()"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Not sure yet</option></select>
+                <select id="ai-access-unload2" onchange="saveAIQuoteDraft()"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Multi-level home</option><option>Not sure yet</option></select>
               </div>
               <div class="form-group"><label>Rate per man ($/hr)</label>
                 <input type="number" id="ai-rate" placeholder="e.g. 75" value="75" oninput="saveAIQuoteDraft()">
@@ -1224,7 +1224,7 @@ input[type=number]{-moz-appearance:textfield}
             <select id="nl-from-type"><option value="">Select…</option><option>House</option><option>Apartment</option><option>Condo</option><option>Office</option><option>Storage unit</option><option>Other</option></select>
           </div>
           <div class="form-group"><label>Floor #</label><input type="text" id="nl-from-floor" placeholder="e.g. 2"></div>
-          <div class="form-group"><label>Access at load</label><select id="nl-access-load"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Not sure yet</option></select></div>
+          <div class="form-group"><label>Access at load</label><select id="nl-access-load"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Multi-level home</option><option>Not sure yet</option></select></div>
           <div class="form-group"><label>Parking at load</label><select id="nl-parking-load"><option value="">Select…</option><option>Loading dock</option><option>Double parking</option><option>Street parking</option><option>White zone</option><option>Block garages</option><option>Save spots</option><option>Permits</option><option>Open parking</option><option>Not sure yet</option></select></div>
           <div class="form-group full"><label>Load location notes</label><input type="text" id="nl-from-notes" placeholder="Parking details, gate codes, access info…"></div>
         </div>
@@ -1252,7 +1252,7 @@ input[type=number]{-moz-appearance:textfield}
           <select id="nl-to-type"><option value="">Select…</option><option>House</option><option>Apartment</option><option>Condo</option><option>Office</option><option>Storage unit</option><option>Other</option></select>
         </div>
         <div class="form-group"><label>Floor #</label><input type="text" id="nl-to-floor" placeholder="e.g. 3"></div>
-        <div class="form-group"><label>Access at unload</label><select id="nl-access-unload"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Not sure yet</option></select></div>
+        <div class="form-group"><label>Access at unload</label><select id="nl-access-unload"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Multi-level home</option><option>Not sure yet</option></select></div>
         <div class="form-group"><label>Parking at unload</label><select id="nl-parking-unload"><option value="">Select…</option><option>Loading dock</option><option>Double parking</option><option>Street parking</option><option>White zone</option><option>Block garages</option><option>Save spots</option><option>Permits</option><option>Open parking</option><option>Not sure yet</option></select></div>
         <div class="form-group full"><label>Unload location notes</label><input type="text" id="nl-to-notes" placeholder="Parking details, gate codes, access info…"></div>
       </div>
@@ -1655,8 +1655,8 @@ input[type=number]{-moz-appearance:textfield}
         <div class="form-group"><label>Square footage</label><input type="number" id="cj-sqft" placeholder="e.g. 800"></div>
         <div class="form-group"><label>Move type</label><select id="cj-movetype"><option value="">Select…</option><option>Move</option><option>Pack and move</option><option>Pack, move and unpack</option><option>Packing only</option><option>Move to storage</option><option>Pack and move to storage</option><option>Move out of storage</option><option>Load pod / truck only</option><option>Unload pod / truck only</option><option>Warehouse labor</option><option>Internal</option></select></div>
         <div class="form-group" id="cj-container-wrap" style="display:none"><label>Pod / truck size <span style="font-size:10.5px;color:var(--text3);font-weight:400">— helps the AI quote</span></label><select id="cj-container"><option value="">Select…</option></select></div>
-        <div class="form-group"><label>Access at load</label><select id="cj-access-load"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Not sure yet</option></select></div>
-        <div class="form-group"><label>Access at unload</label><select id="cj-access-unload"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Not sure yet</option></select></div>
+        <div class="form-group"><label>Access at load</label><select id="cj-access-load"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Multi-level home</option><option>Not sure yet</option></select></div>
+        <div class="form-group"><label>Access at unload</label><select id="cj-access-unload"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Multi-level home</option><option>Not sure yet</option></select></div>
       </div>
 
       <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">Job info</div>
@@ -1815,8 +1815,8 @@ input[type=number]{-moz-appearance:textfield}
         <div class="form-group"><label>Move type</label><select id="cjmd-movetype"><option value="">Select…</option><option>Move</option><option>Pack and move</option><option>Pack, move and unpack</option><option>Packing only</option><option>Move to storage</option><option>Pack and move to storage</option><option>Move out of storage</option><option>Load pod / truck only</option><option>Unload pod / truck only</option><option>Warehouse labor</option><option>Internal</option></select></div>
         <div class="form-group" id="cjmd-container-wrap" style="display:none"><label>Pod / truck size <span style="font-size:10.5px;color:var(--text3);font-weight:400">— helps the AI quote</span></label><select id="cjmd-container"><option value="">Select…</option></select></div>
         <div class="form-group"><label id="cjmd-vaults-label">Vaults <span style="font-size:11px;color:var(--text3);font-weight:400">(how much stuff — helps the AI quote)</span></label><input type="number" id="cjmd-vaults" placeholder="e.g. 6" step="0.5"></div>
-        <div class="form-group"><label>Access at load</label><select id="cjmd-access-load"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Not sure yet</option></select></div>
-        <div class="form-group"><label>Access at unload</label><select id="cjmd-access-unload"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Not sure yet</option></select></div>
+        <div class="form-group"><label>Access at load</label><select id="cjmd-access-load"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Multi-level home</option><option>Not sure yet</option></select></div>
+        <div class="form-group"><label>Access at unload</label><select id="cjmd-access-unload"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Multi-level home</option><option>Not sure yet</option></select></div>
       </div>
 
       <!-- Per-day rows are rendered into here by renderMultiDayCompleteRows(j) -->
@@ -2361,8 +2361,8 @@ input[type=number]{-moz-appearance:textfield}
         <div class="form-group"><label>Move type</label><select id="ecjmd-movetype"><option value="">Select…</option><option>Move</option><option>Pack and move</option><option>Pack, move and unpack</option><option>Packing only</option><option>Move to storage</option><option>Pack and move to storage</option><option>Move out of storage</option><option>Load pod / truck only</option><option>Unload pod / truck only</option><option>Warehouse labor</option><option>Internal</option></select></div>
         <div class="form-group" id="ecjmd-container-wrap" style="display:none"><label>Pod / truck size <span style="font-size:10.5px;color:var(--text3);font-weight:400">— helps the AI quote</span></label><select id="ecjmd-container"><option value="">Select…</option></select></div>
         <div class="form-group"><label id="ecjmd-vaults-label">Vaults <span style="font-size:11px;color:var(--text3);font-weight:400">(how much stuff — helps the AI quote)</span></label><input type="number" id="ecjmd-vaults" placeholder="e.g. 6" step="0.5"></div>
-        <div class="form-group"><label>Access at load</label><select id="ecjmd-access-load"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Not sure yet</option></select></div>
-        <div class="form-group"><label>Access at unload</label><select id="ecjmd-access-unload"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Not sure yet</option></select></div>
+        <div class="form-group"><label>Access at load</label><select id="ecjmd-access-load"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Multi-level home</option><option>Not sure yet</option></select></div>
+        <div class="form-group"><label>Access at unload</label><select id="ecjmd-access-unload"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Multi-level home</option><option>Not sure yet</option></select></div>
       </div>
 
       <div id="ecjmd-days-container"></div>
@@ -2503,10 +2503,10 @@ input[type=number]{-moz-appearance:textfield}
         <div class="form-group full"><label>From address</label><input type="text" id="ad-from" placeholder="Pickup address for this day"></div>
         <div class="form-group full"><label>To address</label><input type="text" id="ad-to" placeholder="Drop-off address for this day"></div>
         <div class="form-group"><label>Access at load</label>
-          <select id="ad-access-load"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Not sure yet</option></select>
+          <select id="ad-access-load"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Multi-level home</option><option>Not sure yet</option></select>
         </div>
         <div class="form-group"><label>Access at unload</label>
-          <select id="ad-access-unload"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Not sure yet</option></select>
+          <select id="ad-access-unload"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Multi-level home</option><option>Not sure yet</option></select>
         </div>
         <div class="form-group"><label>Fuel fee</label><input type="number" id="ad-fuel" placeholder="e.g. 50"></div>
         <div class="form-group"><label>Materials fee</label><input type="number" id="ad-materials" placeholder="e.g. 50"></div>
@@ -19915,7 +19915,7 @@ function updateQbExtraLocation(dayId,type,idx,field,val){
 }
 
 function accessOpts(cur){
-  return ['','Flat','Flat with a long walk','A few steps','1 flight','2 flights','3 flights','4 flights','Elevator','Elevator with a long walk','Not sure yet']
+  return ['','Flat','Flat with a long walk','A few steps','1 flight','2 flights','3 flights','4 flights','Elevator','Elevator with a long walk','Multi-level home','Not sure yet']
     .map(v=>`<option value="${v}"${cur===v?' selected':''}>${v||'Select…'}</option>`).join('');
 }
 function parkingOpts(cur){
@@ -24325,6 +24325,7 @@ function accessScore(access){
   let score;
   if(t.indexOf('elevator')>=0||t.indexOf('lift')>=0)score=0.5;            // elevator beats stairs
   else if(n!=null)score=Math.min(n,4);
+  else if(/multi[\s-]*(level|stor(e)?y)|split[\s-]*level/.test(t))score=1.5;   // stairs inside the home (2026-12-18)
   else if(/stairs?|walk-?up|steps/.test(t))score=1;
   else score=0;                                                            // flat / ground / unknown
   if(/long\s*(walk|carry)|far\s*walk|long\s*hallway/.test(t))score+=0.5;
@@ -26188,7 +26189,7 @@ function addLoadLocation(){
       <div class="form-group"><label>Zip code</label><input type="text" id="nl-from-zip-extra-${id}" placeholder="e.g. 94103"></div>
       <div class="form-group"><label>Unit / Suite #</label><input type="text" id="nl-from-unit-extra-${id}" placeholder="e.g. Apt 4B"></div>
       <div class="form-group"><label>Floor #</label><input type="text" id="nl-from-floor-extra-${id}" placeholder="e.g. 2"></div>
-      <div class="form-group"><label>Access</label><select id="nl-access-load-extra-${id}"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Not sure yet</option></select></div>
+      <div class="form-group"><label>Access</label><select id="nl-access-load-extra-${id}"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Multi-level home</option><option>Not sure yet</option></select></div>
       <div class="form-group"><label>Parking</label><select id="nl-parking-load-extra-${id}"><option value="">Select…</option><option>Loading dock</option><option>Double parking</option><option>Street parking</option><option>White zone</option><option>Block garages</option><option>Save spots</option><option>Permits</option><option>Open parking</option><option>Not sure yet</option></select></div>
       <div class="form-group full"><label>Notes</label><input type="text" id="nl-from-notes-extra-${id}" placeholder="Parking details, gate codes…"></div>
     </div>`;
@@ -26221,7 +26222,7 @@ function addUnloadLocation(){
       <div class="form-group"><label>Zip code</label><input type="text" id="nl-to-zip-extra-${id}" placeholder="e.g. 94121"></div>
       <div class="form-group"><label>Unit / Suite #</label><input type="text" id="nl-to-unit-extra-${id}" placeholder="e.g. Unit 2"></div>
       <div class="form-group"><label>Floor #</label><input type="text" id="nl-to-floor-extra-${id}" placeholder="e.g. 3"></div>
-      <div class="form-group"><label>Access</label><select id="nl-access-unload-extra-${id}"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Not sure yet</option></select></div>
+      <div class="form-group"><label>Access</label><select id="nl-access-unload-extra-${id}"><option value="">Select…</option><option>Flat</option><option>Flat with long walk</option><option>A few steps</option><option>1 flight</option><option>2 flights</option><option>3 flights</option><option>4 flights</option><option>Elevator</option><option>Elevator with long walk</option><option>Multi-level home</option><option>Not sure yet</option></select></div>
       <div class="form-group"><label>Parking</label><select id="nl-parking-unload-extra-${id}"><option value="">Select…</option><option>Loading dock</option><option>Double parking</option><option>Street parking</option><option>White zone</option><option>Block garages</option><option>Save spots</option><option>Permits</option><option>Open parking</option><option>Not sure yet</option></select></div>
       <div class="form-group full"><label>Notes</label><input type="text" id="nl-to-notes-extra-${id}" placeholder="Parking details, gate codes…"></div>
     </div>`;
