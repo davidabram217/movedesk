@@ -22355,25 +22355,50 @@ function openReceiptInvoice(jobId){
 // A short description beside the labour line, e.g. "Load and unload" or "Packing, load, unload and
 // reassembly". Single-day: one box for the Labour line. Multi-day: one box per day. Saved on the job
 // (j.invoiceLabourDesc / day.invoiceDesc), so it's there next time and on reminders.
+// Addresses shown on the invoice (2026-12-28). A part-done storage job (e.g. days 1–3 done: pack, move into
+// storage; day 4 — delivery to the new home — still to come) shows our warehouse as the drop-off, not the
+// final address. Either address can also be typed over by hand in the invoice window (j.invoiceFrom /
+// j.invoiceTo); blank = the default.
+function _riInvoiceAddrs(j){
+  const def=_riDefaultAddrs(j);
+  return {from:String(j.invoiceFrom||'').trim()||def.from,to:String(j.invoiceTo||'').trim()||def.to};
+}
+function _riDefaultAddrs(j){
+  let to=j.to||'';
+  const doneDays=(Array.isArray(j.days)?j.days:[]);
+  const storageNow=j.partial&&(/storage/i.test(String(j.moveType||''))||doneDays.some(d=>/storage/i.test(String((d&&(d.type||d.dayLabel||d.label))||''))));
+  if(storageNow)to=(typeof CAREMORE_STORAGE_ADDR!=='undefined'?CAREMORE_STORAGE_ADDR:'CareMore Moving & Storage, 925 Palou Ave, San Francisco CA 94124');
+  return {from:j.from||'',to};
+}
 function _riRenderLabDesc(j){
   const box=document.getElementById('ri-labdesc-box');if(!box||!j)return;
   const esc=x=>String(x==null?'':x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const lab='font-size:12px;font-weight:600;color:var(--text2);display:block;margin-bottom:6px';
   const ph='e.g. Load and unload';
   const sugg='<datalist id="ri-labdesc-list"><option value="Load and unload"><option value="Load, transport and unload"><option value="Packing"><option value="Packing, load and unload"><option value="Load, unload and reassembly"><option value="Unload only"><option value="Load only"><option value="Delivery from storage"><option value="Move into storage"><option value="Internal / on-site move"></datalist>';
+  const _da=_riDefaultAddrs(j);
+  const addrHtml='<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">'
+    +'<div><label style="'+lab+'">Pick-up shown on invoice</label><input type="text" style="width:100%;font-size:13px;margin:0" placeholder="'+esc(_da.from||'—')+'" value="'+esc(j.invoiceFrom||'')+'" oninput="_riAddrChanged(\'from\',this.value)"></div>'
+    +'<div><label style="'+lab+'">Drop-off shown on invoice</label><input type="text" style="width:100%;font-size:13px;margin:0" placeholder="'+esc(_da.to||'—')+'" value="'+esc(j.invoiceTo||'')+'" oninput="_riAddrChanged(\'to\',this.value)"></div></div>'
+    +'<div style="font-size:11px;color:var(--text3);margin-top:3px">Leave blank to use the address shown in grey'+(j.partial&&_da.to!==(j.to||'')?' — our warehouse, because the delivery to '+esc(j.to||'the new home')+' is still to come':'')+'.</div>';
   if(j.multiDay&&Array.isArray(j.days)&&j.days.length){
     box.innerHTML='<label style="'+lab+'">Labour description <span style="font-weight:400;color:var(--text3)">(optional — shown on each day\u2019s line)</span></label>'
-      +j.days.map((d,i)=>'<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><span style="font-size:12px;color:var(--text2);min-width:120px">Day '+(i+1)+(d.date?' \u00b7 '+esc(fmtDate(d.date)):'')+'</span><input type="text" list="ri-labdesc-list" style="flex:1;font-size:13px;margin:0" placeholder="'+ph+'" value="'+esc(d.invoiceDesc||'')+'" oninput="_riLabDescChanged('+i+',this.value)"></div>').join('')+sugg;
+      +j.days.map((d,i)=>'<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><span style="font-size:12px;color:var(--text2);min-width:120px">Day '+(i+1)+(d.date?' \u00b7 '+esc(fmtDate(d.date)):'')+'</span><input type="text" list="ri-labdesc-list" style="flex:1;font-size:13px;margin:0" placeholder="'+ph+'" value="'+esc(d.invoiceDesc||'')+'" oninput="_riLabDescChanged('+i+',this.value)"></div>').join('')+sugg+addrHtml;
   }else{
     box.innerHTML='<label style="'+lab+'">Labour description <span style="font-weight:400;color:var(--text3)">(optional — shown beside Labour)</span></label>'
-      +'<input type="text" list="ri-labdesc-list" style="width:100%;font-size:13px" placeholder="'+ph+'" value="'+esc(j.invoiceLabourDesc||'')+'" oninput="_riLabDescChanged(-1,this.value)">'+sugg;
+      +'<input type="text" list="ri-labdesc-list" style="width:100%;font-size:13px" placeholder="'+ph+'" value="'+esc(j.invoiceLabourDesc||'')+'" oninput="_riLabDescChanged(-1,this.value)">'+sugg+addrHtml;
   }
+}
+function _riAddrChanged(which,v){
+  const j=db.completedJobs.find(x=>x.id===currentRIJobId);if(!j)return;
+  v=String(v||'').slice(0,200);if(which==='from')j.invoiceFrom=v;else j.invoiceTo=v;
+  _riLabDescChanged(null,null);
 }
 let _riLabDescTimer=null;
 function _riLabDescChanged(i,v){
   const j=db.completedJobs.find(x=>x.id===currentRIJobId);if(!j)return;
-  v=String(v||'').slice(0,120);
-  if(i<0)j.invoiceLabourDesc=v;else if(j.days&&j.days[i])j.days[i].invoiceDesc=v;
+  if(i!==null){v=String(v||'').slice(0,120);
+  if(i<0)j.invoiceLabourDesc=v;else if(j.days&&j.days[i])j.days[i].invoiceDesc=v;}
   // Redraw the preview (keeping the notes and the Stripe wording if the card button is ticked)
   const pv=document.getElementById('ri-preview-body');
   if(pv){const _st=!!((document.getElementById('ri-paylink-on')||{}).checked&&(document.getElementById('ri-draft-panel')||{}).style&&document.getElementById('ri-draft-panel').style.display!=='none');
@@ -22554,8 +22579,9 @@ function buildReceiptInvoiceHTML(j,opts){
   // identically everywhere. Each item is a <td>; we pair them two-per-row below.
   const _cell=(label,value)=>`<td width="50%" valign="top" style="padding:0 12px 12px 0;font-size:13.5px"><div style="color:#888;font-size:12px">${label}</div><div>${value}</div></td>`;
   const _details=[];
-  if(j.from) _details.push(_cell('Pick-up',escHtml(j.from)));
-  if(j.to) _details.push(_cell('Drop-off',escHtml(j.to)));
+  const _ia=(typeof _riInvoiceAddrs==='function')?_riInvoiceAddrs(j):{from:j.from,to:j.to};   // 2026-12-28
+  if(_ia.from) _details.push(_cell('Pick-up',escHtml(_ia.from)));
+  if(_ia.to) _details.push(_cell('Drop-off',escHtml(_ia.to)));
   if(j.hours) _details.push(_cell('Time on job',j.hours+' hours'));
   // Multi-day: each day line already shows its own rates, so a single job-wide rate would contradict them.
   const _mdDays=j.multiDay&&Array.isArray(j.days)&&j.days.length;
