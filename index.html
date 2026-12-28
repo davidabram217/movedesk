@@ -26605,9 +26605,14 @@ function _cjQuoteOnFileHTML(j){
     +(_vid&&_vid.vaults?'<div style="font-size:12px;margin-top:3px">📹 The video counted ~'+esc(_vid.vaults)+' vaults — <strong>please enter the real vault count below</strong> so the AI can check its video counts.</div>':'')
     +(textSent&&qs.length?'<div style="font-size:12px;margin-top:3px">💬 Also marked as quote sent by text</div>':'')
     +(!lead?'<div style="font-size:12px;margin-top:3px;color:var(--text2)">This job isn’t linked to a lead, so quotes can’t be looked up.</div>':'')
-    +rows+_aiRows
-    +(_ais.length?'<div style="font-size:11px;color:var(--text3);margin-top:4px">The AI estimate is compared with this job automatically once it’s completed (🎯 AI accuracy).'
-      +(_ais.filter(e=>!e.excluded).length>1?' <strong>Each saved estimate is scored separately</strong> — if these are two tries at the same quote, tick ✕ on the one you didn\u2019t use so the job isn\u2019t counted twice.':'')+'</div>':'')+'</div>';
+    // Folded away by default (2026-12-28) so the completion form is easier to fill in; opens by itself
+    // when something needs a decision (two AI estimates both counting), or after a ✕ / ↺ click.
+    +((rows||_aiRows)?'<details class="cjq-more"'+((window._cjqOpen||_ais.filter(e=>!e.excluded).length>1)?' open':'')+' ontoggle="window._cjqOpen=this.open" style="margin-top:4px">'
+      +'<summary style="cursor:pointer;font-size:12px;color:var(--text2);padding:3px 0">Show the quotes'+(_ais.length?' and AI estimate'+(_ais.length>1?'s':''):'')+'</summary>'
+      +rows+_aiRows
+      +(_ais.length?'<div style="font-size:11px;color:var(--text3);margin-top:4px">The AI estimate is compared with this job automatically once it’s completed (🎯 AI accuracy).'
+        +(_ais.filter(e=>!e.excluded).length>1?' <strong>Each saved estimate is scored separately</strong> — if these are two tries at the same quote, tick ✕ on the one you didn\u2019t use so the job isn\u2019t counted twice.':'')+'</div>':'')
+      +'</details>':'')+'</div>';
 }
 // ✕ Don't count this AI estimate, from the completion form (2026-12-17) — same flag as "Job changed — don't compare".
 function _cjAiExcludeToggle(eid,jobId){
@@ -26618,7 +26623,7 @@ function _cjAiExcludeToggle(eid,jobId){
   ['cj-quote-onfile','cjmd-quote-onfile'].forEach(id=>{const el=document.getElementById(id);if(el&&el.innerHTML&&j)el.innerHTML=_cjQuoteOnFileHTML(j);});
 }
 (function(){
-  const fill=(id,jobId)=>{try{const el=document.getElementById(id);const j=(db.bookedJobs||[]).find(x=>x.id===jobId);if(el)el.innerHTML=j?_cjQuoteOnFileHTML(j):'';}catch(e){console.warn('quote on file',e);}};
+  const fill=(id,jobId)=>{try{window._cjqOpen=false;const el=document.getElementById(id);const j=(db.bookedJobs||[]).find(x=>x.id===jobId);if(el)el.innerHTML=j?_cjQuoteOnFileHTML(j):'';}catch(e){console.warn('quote on file',e);}};
   const _oc=openComplete;window.openComplete=openComplete=function(jobId){const r=_oc.apply(this,arguments);fill('cj-quote-onfile',jobId);return r;};
   const _om=openCompleteMultiDay;window.openCompleteMultiDay=openCompleteMultiDay=function(jobId){const r=_om.apply(this,arguments);fill('cjmd-quote-onfile',jobId);return r;};
 })();
