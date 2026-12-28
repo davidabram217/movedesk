@@ -13180,7 +13180,7 @@ function calcBalance(){const total=Number(document.getElementById('cj-total').va
 // ════════════════════════════════════════════════════════════════════════
 
 // Day-type options shown per day. User picks what each day actually was.
-const _CJMD_DAY_TYPES=['Packing','Moving','Pack and load','Pack and move','Load and move','Delivery'];
+const _CJMD_DAY_TYPES=['Packing','Moving','Pack and load','Pack and move','Load and move','Unload into storage','Delivery'];
 
 // Open the multi-day completion modal for the given booked job.
 // Convert a single-day completion in-flight into multi-day. Triggered by the "+ Add another
@@ -14062,7 +14062,7 @@ function _buildEcjmdDayCard(dayIndex, prefill){
   const fuel=Number(p.fuel)||0;
   const mat=Number(p.materials)||0;
   const park=Number(p.parking)||0;
-  const dayTypes=['Packing','Moving','Pack and load','Pack and move','Load and move','Delivery'];
+  const dayTypes=['Packing','Moving','Pack and load','Pack and move','Load and move','Unload into storage','Delivery'];
   const defType=p.type||'Moving';
   const typeSelectHtml=dayTypes.map(t=>`<option value="${t}"${t===defType?' selected':''}>${t}</option>`).join('');
   const movSelectHtml=[0,1,2,3,4,5,6,7,8].map(n=>`<option value="${n}"${n===movers?' selected':''}>${n}</option>`).join('');
@@ -17565,7 +17565,7 @@ function computePerActivityInsights(){
   // Multi-day per-day records
   getDayTrainingData().forEach(r=>{
     const mh=Number(r.moveHours)||0,ph=Number(r.packHours)||0;
-    if(mh>0&&Number(r.moveMen)>0)entries.push({activity:(r.dayType==='Delivery'?'Delivery':'Moving / loading'),men:Number(r.moveMen),hours:mh,size:_sizeKey(r.size)});
+    if(mh>0&&Number(r.moveMen)>0)entries.push({activity:(r.dayType==='Delivery'?'Delivery':(r.dayType==='Unload into storage'?'Unload into storage':'Moving / loading')),men:Number(r.moveMen),hours:mh,size:_sizeKey(r.size)});
     if(ph>0&&Number(r.packMen)>0)entries.push({activity:'Packing',men:Number(r.packMen),hours:ph,size:_sizeKey(r.size)});
   });
   // Single-day completed jobs flagged for AI (j.hours = move hours, packHoursActual = pack hours)
@@ -24125,6 +24125,7 @@ function getDayTrainingData(){return getAllTrainingData().filter(r=>r&&r.kind===
 function _normActivityType(t){
   const s=(t||'').toLowerCase();
   if(s.includes('deliver'))return 'Delivery';
+  if(s.includes('unload')&&s.includes('storage'))return 'Unload into storage';   // 2026-12-28
   if(s.includes('pack')&&s.includes('move'))return 'Pack and move';
   if(s.includes('pack')&&s.includes('load'))return 'Pack and load';
   if(s.includes('load')&&s.includes('move'))return 'Load and move';
