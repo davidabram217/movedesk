@@ -264,7 +264,7 @@ input[type=number]{-moz-appearance:textfield}
       <div id="leads-list" style="display:none">
         <div class="filter-bar">
           <div class="search-bar"><span style="color:var(--text3)">⌕</span><input type="text" placeholder="Search leads &amp; notes…" oninput="filterLeads(this.value)"></div>
-          <select onchange="filterLeadsSource(this.value)"><option value="">All sources</option><option>Yelp</option><option>Google</option><option>ChatGPT</option><option>Referral</option><option>Building</option><option>Realtor</option><option>Stager</option><option>Social media</option><option>Repeat customer</option><option>ZippGo</option><option>Old Folks</option><option>Woodshanti</option><option>Juli Lipprie</option><option>Philippe</option><option>Kuzak</option><option>Storage Out</option><option>Pack Attack</option><option>Moving Company</option><option>Tammy / Libby Organizer</option><option>Unknown</option><option>Other</option></select>
+          <select onchange="filterLeadsSource(this.value)"><option value="">All sources</option><option>Yelp</option><option>Google</option><option>ChatGPT</option><option>Referral</option><option>Building</option><option>Realtor</option><option>Stager</option><option>Social media</option><option>Repeat customer</option><option>ZippGo</option><option>Old Folks</option><option>Woodshanti</option><option>Juli Lipprie</option><option>Philippe</option><option>Kuzak</option><option>Storage Out</option><option>Pack Attack</option><option>Moving Company</option><option>Tammy / Libby Organizer</option><option>Organizer</option><option>Unknown</option><option>Other</option></select>
           <select onchange="filterLeadsEst(this.value)"><option value="">All estimate types</option><option>FaceTime</option><option>Video</option><option>Onsite</option><option>Summary + rough quote</option><option>Unseen</option></select>
         </div>
         <div class="card"><div class="card-body" style="padding:0"><div class="table-wrap"><table class="leads-table"><thead><tr><th>Name</th><th>Phone</th><th>Move date</th><th title="When this lead first arrived">Came in</th><th>Size</th><th>Source</th><th>Estimate</th><th>Status</th><th>Actions</th></tr></thead><tbody id="leads-tbody"></tbody></table></div></div></div>
@@ -272,7 +272,7 @@ input[type=number]{-moz-appearance:textfield}
       <div id="leads-archived" style="display:none">
         <div class="filter-bar">
           <div class="search-bar"><span style="color:var(--text3)">⌕</span><input type="text" placeholder="Search archived…" oninput="filterArchived(this.value)"></div>
-          <select onchange="filterArchivedSource(this.value)"><option value="">All sources</option><option>Yelp</option><option>Google</option><option>ChatGPT</option><option>Referral</option><option>Building</option><option>Realtor</option><option>Stager</option><option>Social media</option><option>Repeat customer</option><option>ZippGo</option><option>Old Folks</option><option>Woodshanti</option><option>Juli Lipprie</option><option>Philippe</option><option>Kuzak</option><option>Storage Out</option><option>Pack Attack</option><option>Moving Company</option><option>Tammy / Libby Organizer</option><option>Unknown</option><option>Other</option></select>
+          <select onchange="filterArchivedSource(this.value)"><option value="">All sources</option><option>Yelp</option><option>Google</option><option>ChatGPT</option><option>Referral</option><option>Building</option><option>Realtor</option><option>Stager</option><option>Social media</option><option>Repeat customer</option><option>ZippGo</option><option>Old Folks</option><option>Woodshanti</option><option>Juli Lipprie</option><option>Philippe</option><option>Kuzak</option><option>Storage Out</option><option>Pack Attack</option><option>Moving Company</option><option>Tammy / Libby Organizer</option><option>Organizer</option><option>Unknown</option><option>Other</option></select>
         </div>
         <div class="card"><div class="card-body" style="padding:0"><div class="table-wrap"><table><thead><tr><th>Name</th><th>Phone</th><th>Move date</th><th>Size</th><th>Source</th><th>Estimate</th><th>Lost at stage</th><th>Reason</th><th>Actions</th></tr></thead><tbody id="archived-tbody"></tbody></table></div></div></div>
       </div>
@@ -292,7 +292,7 @@ input[type=number]{-moz-appearance:textfield}
       <div class="filter-bar">
         <div class="search-bar"><span style="color:var(--text3)">⌕</span><input type="text" placeholder="Search…" oninput="filterCompleted(this.value)"></div>
         <select onchange="filterCompletedCrew(this.value)"><option value="">All crew</option></select>
-        <select onchange="filterCompletedSource(this.value)"><option value="">All sources</option><option>Yelp</option><option>Google</option><option>ChatGPT</option><option>Referral</option><option>Building</option><option>Realtor</option><option>Stager</option><option>Social media</option><option>Repeat customer</option><option>ZippGo</option><option>Old Folks</option><option>Woodshanti</option><option>Juli Lipprie</option><option>Philippe</option><option>Kuzak</option><option>Storage Out</option><option>Pack Attack</option><option>Moving Company</option><option>Tammy / Libby Organizer</option><option>Unknown</option><option>Other</option></select>
+        <select onchange="filterCompletedSource(this.value)"><option value="">All sources</option><option>Yelp</option><option>Google</option><option>ChatGPT</option><option>Referral</option><option>Building</option><option>Realtor</option><option>Stager</option><option>Social media</option><option>Repeat customer</option><option>ZippGo</option><option>Old Folks</option><option>Woodshanti</option><option>Juli Lipprie</option><option>Philippe</option><option>Kuzak</option><option>Storage Out</option><option>Pack Attack</option><option>Moving Company</option><option>Tammy / Libby Organizer</option><option>Organizer</option><option>Unknown</option><option>Other</option></select>
         <select id="comp-paid-filter" onchange="filterCompletedPaid(this.value)"><option value="">All payment status</option><option value="paid">Paid in full</option><option value="owing">Balance owing</option></select>
       </div>
       <div class="stats-grid" id="completed-stats" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px"></div>
@@ -1179,7 +1179,7 @@ input[type=number]{-moz-appearance:textfield}
         <div class="form-group"><label>Phone <span style="font-size:10.5px;color:var(--text3);font-weight:400">(optional)</span></label><input type="tel" id="nl-phone" placeholder="(555) 000-0000" onblur="checkRepeatByPhone(this.value)"></div>
         <div class="form-group"><label>Email</label><input type="email" id="nl-email" placeholder="email@example.com"></div>
         <div class="form-group"><label>How did they hear about us? *</label>
-          <select id="nl-source" onchange="toggleSourceDetail()"><option value="">Select source…</option><option>Yelp</option><option>Google</option><option>ChatGPT</option><option>Referral</option><option>Building</option><option>Realtor</option><option>Stager</option><option>Social media</option><option>Repeat customer</option><option>ZippGo</option><option>Old Folks</option><option>Woodshanti</option><option>Juli Lipprie</option><option>Philippe</option><option>Kuzak</option><option>Storage Out</option><option>Pack Attack</option><option>Moving Company</option><option>Tammy / Libby Organizer</option><option>Unknown</option><option>Other</option></select>
+          <select id="nl-source" onchange="toggleSourceDetail()"><option value="">Select source…</option><option>Yelp</option><option>Google</option><option>ChatGPT</option><option>Referral</option><option>Building</option><option>Realtor</option><option>Stager</option><option>Social media</option><option>Repeat customer</option><option>ZippGo</option><option>Old Folks</option><option>Woodshanti</option><option>Juli Lipprie</option><option>Philippe</option><option>Kuzak</option><option>Storage Out</option><option>Pack Attack</option><option>Moving Company</option><option>Tammy / Libby Organizer</option><option>Organizer</option><option>Unknown</option><option>Other</option></select>
         </div>
         <div class="form-group" id="nl-source-detail-group" style="display:none">
           <label id="nl-source-detail-label">Details</label>
@@ -1890,7 +1890,7 @@ input[type=number]{-moz-appearance:textfield}
         <div id="cjmd-balance-amount" style="font-size:16px;font-weight:600;font-family:'DM Mono',monospace"></div>
       </div>
 
-      <div class="form-group full" style="margin-top:8px"><label>Source confirm</label><select id="cjmd-source"><option value="">—</option><option>Yelp</option><option>Google</option><option>ChatGPT</option><option>Referral</option><option>Building</option><option>Realtor</option><option>Stager</option><option>Social media</option><option>Repeat customer</option><option>ZippGo</option><option>Old Folks</option><option>Woodshanti</option><option>Juli Lipprie</option><option>Philippe</option><option>Kuzak</option><option>Storage Out</option><option>Pack Attack</option><option>Moving Company</option><option>Tammy / Libby Organizer</option><option>Unknown</option><option>Other</option></select></div>
+      <div class="form-group full" style="margin-top:8px"><label>Source confirm</label><select id="cjmd-source"><option value="">—</option><option>Yelp</option><option>Google</option><option>ChatGPT</option><option>Referral</option><option>Building</option><option>Realtor</option><option>Stager</option><option>Social media</option><option>Repeat customer</option><option>ZippGo</option><option>Old Folks</option><option>Woodshanti</option><option>Juli Lipprie</option><option>Philippe</option><option>Kuzak</option><option>Storage Out</option><option>Pack Attack</option><option>Moving Company</option><option>Tammy / Libby Organizer</option><option>Organizer</option><option>Unknown</option><option>Other</option></select></div>
 
       <div class="form-group full" style="margin-top:8px"><label>Notes</label><textarea id="cjmd-notes" placeholder="Any notes about the multi-day job…" style="min-height:60px"></textarea></div>
 
@@ -2257,7 +2257,7 @@ input[type=number]{-moz-appearance:textfield}
       <div class="form-grid form-grid-2" style="margin-bottom:16px">
         <div class="form-group"><label>Actual date <span style="font-size:11px;color:var(--text3);font-weight:400">— date the job was done</span></label><input type="date" id="ecj-date"></div>
         <div class="form-group"><label>Crew leader</label><input type="text" id="ecj-crew" placeholder="e.g. John" list="ecj-crew-list"><datalist id="ecj-crew-list"><option value="John"><option value="Dave"></datalist></div>
-        <div class="form-group"><label>How did they hear about us? (source)</label><select id="ecj-source"><option value="">Select…</option><option>Yelp</option><option>Google</option><option>ChatGPT</option><option>Referral</option><option>Building</option><option>Realtor</option><option>Stager</option><option>Social media</option><option>Repeat customer</option><option>ZippGo</option><option>Old Folks</option><option>Woodshanti</option><option>Juli Lipprie</option><option>Philippe</option><option>Kuzak</option><option>Storage Out</option><option>Pack Attack</option><option>Moving Company</option><option>Tammy / Libby Organizer</option><option>Unknown</option><option>Other</option></select></div>
+        <div class="form-group"><label>How did they hear about us? (source)</label><select id="ecj-source"><option value="">Select…</option><option>Yelp</option><option>Google</option><option>ChatGPT</option><option>Referral</option><option>Building</option><option>Realtor</option><option>Stager</option><option>Social media</option><option>Repeat customer</option><option>ZippGo</option><option>Old Folks</option><option>Woodshanti</option><option>Juli Lipprie</option><option>Philippe</option><option>Kuzak</option><option>Storage Out</option><option>Pack Attack</option><option>Moving Company</option><option>Tammy / Libby Organizer</option><option>Organizer</option><option>Unknown</option><option>Other</option></select></div>
         <div class="form-group"><label>Move hours <span style="font-size:11px;color:var(--text3);font-weight:400">— movers only</span></label><input type="number" id="ecj-hours" placeholder="0.0" step="0.5"></div>
         <div class="form-group"><label>No. of movers</label><select id="ecj-movers"><option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
         <div class="form-group"><label>Pack hours <span style="font-size:11px;color:var(--text3);font-weight:400">— packers only</span></label><input type="number" id="ecj-pack-hours" placeholder="0.0" step="0.5"></div>
@@ -2350,7 +2350,7 @@ input[type=number]{-moz-appearance:textfield}
       <button class="modal-close" onclick="closeModal('edit-completed-multiday')">✕</button>
     </div>
     <div class="modal-body">
-      <div class="form-group full" style="margin-bottom:14px"><label>How did they hear about us? (source)</label><select id="ecjmd-source"><option value="">—</option><option>Yelp</option><option>Google</option><option>ChatGPT</option><option>Referral</option><option>Building</option><option>Realtor</option><option>Stager</option><option>Social media</option><option>Repeat customer</option><option>ZippGo</option><option>Old Folks</option><option>Woodshanti</option><option>Juli Lipprie</option><option>Philippe</option><option>Kuzak</option><option>Storage Out</option><option>Pack Attack</option><option>Moving Company</option><option>Tammy / Libby Organizer</option><option>Unknown</option><option>Other</option></select></div>
+      <div class="form-group full" style="margin-bottom:14px"><label>How did they hear about us? (source)</label><select id="ecjmd-source"><option value="">—</option><option>Yelp</option><option>Google</option><option>ChatGPT</option><option>Referral</option><option>Building</option><option>Realtor</option><option>Stager</option><option>Social media</option><option>Repeat customer</option><option>ZippGo</option><option>Old Folks</option><option>Woodshanti</option><option>Juli Lipprie</option><option>Philippe</option><option>Kuzak</option><option>Storage Out</option><option>Pack Attack</option><option>Moving Company</option><option>Tammy / Libby Organizer</option><option>Organizer</option><option>Unknown</option><option>Other</option></select></div>
       <!-- Job Context (mirrors Create modal) — auto-filled from cj, edit if needed.
            Used for AI quote training so the AI knows the home context, not just hours. -->
       <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">Job context <span style="font-weight:400;text-transform:none;color:var(--text3);font-size:10.5px">— used for AI quote training</span></div>
@@ -3898,7 +3898,8 @@ const SOURCE_ALIASES={
   'zippgo':'ZippGo','zippg':'ZippGo','zipgo':'ZippGo','zip go':'ZippGo','zippgo.com':'ZippGo',
   'zippgo referral':'ZippGo','instagram/zippgo':'ZippGo','zippgo com':'ZippGo',
   'stager':'Stager','stagers':'Stager','home stager':'Stager','staging':'Stager',
-  'home staging':'Stager','stager referral':'Stager','staging company':'Stager'
+  'home staging':'Stager','stager referral':'Stager','staging company':'Stager',
+  'organizer':'Organizer','organiser':'Organizer','professional organizer':'Organizer','professional organiser':'Organizer','home organizer':'Organizer'   // 2026-12-28
 };
 // Groups free-typed source details (referrer names, building names) so alternate spellings of one
 // person do not split into separate rows. Case and spacing ONLY — deliberately no nickname or
@@ -7397,6 +7398,7 @@ function toggleSourceDetail(){
     'Storage Out': ['Contact or context','e.g. rep name'],
     'Pack Attack': ['Contact or context','e.g. rep name'],
     'Tammy / Libby Organizer':['Any details?','e.g. which organizer'],
+    'Organizer':   ['Which organizer?','e.g. name or company'],
     'Social media':['Which platform?','e.g. Instagram, Facebook, Nextdoor'],
     'ChatGPT':     ['Search Term Used','e.g. movers san francisco'],
     'Other':       ['Please specify','How did they hear about us?'],
@@ -7413,7 +7415,7 @@ function toggleSourceDetail(){
 }
 
 function sourceBadge(s,detail){
-  const map={'Yelp':'pill-red','Google':'pill-blue','ChatGPT':'pill-purple','Referral':'pill-green','Building':'pill-amber','Realtor':'pill-amber','Stager':'pill-amber','Social media':'pill-amber','Repeat customer':'pill-green','ZippGo':'pill-green','Old Folks':'pill-green','Woodshanti':'pill-green','Juli Lipprie':'pill-green','Kuzak':'pill-green','Storage Out':'pill-blue','Pack Attack':'pill-blue','Moving Company':'pill-purple','Tammy / Libby Organizer':'pill-green','Unknown':'pill-gray','Other':'pill-gray'};
+  const map={'Yelp':'pill-red','Google':'pill-blue','ChatGPT':'pill-purple','Referral':'pill-green','Building':'pill-amber','Realtor':'pill-amber','Stager':'pill-amber','Social media':'pill-amber','Repeat customer':'pill-green','ZippGo':'pill-green','Old Folks':'pill-green','Woodshanti':'pill-green','Juli Lipprie':'pill-green','Kuzak':'pill-green','Storage Out':'pill-blue','Pack Attack':'pill-blue','Moving Company':'pill-purple','Tammy / Libby Organizer':'pill-green','Organizer':'pill-green','Unknown':'pill-gray','Other':'pill-gray'};
   const label=detail?`${s}: ${detail}`:s;
   return`<span class="badge ${map[s]||'pill-gray'}" title="${detail||''}">${label||'—'}</span>`;
 }
