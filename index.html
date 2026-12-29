@@ -2798,8 +2798,10 @@ input[type=number]{-moz-appearance:textfield}
       </div>
       <div style="font-size:11.5px;color:var(--text3);margin-top:-8px;margin-bottom:8px">The quote link is included in the message above. Edit freely — the link will still work.</div>
       <div id="qe-collected" style="font-size:11px;color:var(--text3)"></div>
+      <div id="qe-draft-status" style="font-size:11.5px;margin-top:4px"></div>
     </div>
     <div class="modal-footer">
+      <button class="btn btn-secondary" id="qe-draft-btn" onclick="qeDraftForMe()" title="Rewrite this email in the sender's own style — prices, dates and the link stay exactly as they are" style="margin-right:auto">✨ Draft it for me</button>
       <button class="btn btn-secondary" onclick="closeModal('quote-email')">Cancel</button>
       <button class="btn btn-primary" onclick="sendQuoteEmail()">✉ Send Email</button>
     </div>
@@ -21603,6 +21605,64 @@ function _quoteEmailsCollected(){
   const by={};let n=0;
   (db.leads||[]).forEach(l=>(l.quoteEmails||[]).forEach(e=>{if(e.resend)return;n++;const k=e.by||'(no name)';by[k]=(by[k]||0)+1;}));
   return {n,by};
+}
+// ── ✨ Draft it for me — quote emails in the sender's own style (2026-12-29, Section 1 unlocked for this) ──
+// Rewrites the email in the quote email window the way the person sending it writes, learned from the
+// quote emails they've sent through MoveDesk (lead.quoteEmails). Same-type jobs (storage, multi-day,
+// job type, size) are picked first; with fewer than 5 of their own, a few of the other sender's are added
+// as "general CareMore style". Every link and dollar figure in the current email must still be in the
+// draft, or the draft is not used. Nothing is sent — the office reads, edits and presses Send as before.
+// Needs the draft-quote-email Supabase function (ANTHROPIC_API_KEY, same as parse-lead).
+function _qeExamples(sender,q,l){
+  const norm=x=>String(x||'').trim().toLowerCase();
+  const all=[];(db.leads||[]).forEach(ld=>(ld.quoteEmails||[]).forEach(e=>{if(e&&!e.resend&&String(e.body||'').trim().length>40)all.push(e);}));
+  const days=((q&&q.days)||[]).length||1,storage=/storage/i.test(String((q&&q.moveType)||(l&&l.moveType)||''));
+  const jt=norm((q&&q.moveType)||(l&&l.moveType)),sz=norm(l&&l.size);
+  const score=e=>(storage===!!e.storage?3:0)+((days>1)===!!e.multiDay?2:0)+(jt&&norm(e.jobType)===jt?2:0)+(sz&&norm(e.size)===sz?1:0)+(String(e.at||'')>'2026'?0.5:0);
+  const rank=list=>list.map(e=>({e,sc:score(e)})).sort((a,b)=>b.sc-a.sc||String(b.e.at||'').localeCompare(String(a.e.at||''))).map(x=>x.e);
+  const mine=rank(all.filter(e=>norm(e.by)===norm(sender)));
+  const others=rank(all.filter(e=>norm(e.by)!==norm(sender)));
+  const pick=mine.slice(0,6).concat(mine.length<5?others.slice(0,Math.min(3,6-Math.min(6,mine.length))):[]);
+  return {mine:mine.length,list:pick.map(e=>({who:e.by||'',jobType:e.jobType||'',days:e.days||1,storage:!!e.storage,body:String(e.body||'').slice(0,2500)}))};
+}
+async function qeDraftForMe(){
+  const bodyEl=document.getElementById('qe-body'),st=document.getElementById('qe-draft-status'),btn=document.getElementById('qe-draft-btn');
+  if(!bodyEl)return;
+  const standard=String(bodyEl.value||'');if(!standard.trim()){showToast('Nothing to rewrite yet.');return;}
+  const q=(typeof currentQuoteId!=='undefined'&&currentQuoteId)?(db.quotes||[]).find(x=>x.id===currentQuoteId):null;
+  const l=(typeof currentQuoteLeadId!=='undefined'&&currentQuoteLeadId)?(db.leads||[]).find(x=>x.id===currentQuoteLeadId):null;
+  const sender=String((q&&q.sentBy)||((document.getElementById('qb-sent-by')||{}).value)||'').trim();
+  if(!sender){showToast('Add who is sending the quote ("Sent by") first, so it can write in their style.');return;}
+  const ex=_qeExamples(sender,q,l);
+  const d0=((q&&q.days)||[])[0]||{};
+  const facts=[(q&&q.moveType)||(l&&l.moveType)||'',(l&&l.size)||'',((q&&q.days)||[]).length>1?((q.days.length)+' days'):'1 day',d0.crew?d0.crew+' movers':''].filter(Boolean).join(' · ');
+  if(btn){btn.disabled=true;btn.textContent='✨ Writing…';}
+  if(st){st.style.color='var(--text3)';st.textContent='Writing in '+sender+'\u2019s style'+(ex.mine?' from '+ex.mine+' of their emails':'')+(ex.mine<5?' (plus the general CareMore style)':'')+'…';}
+  try{
+    const res=await fetch(SUPABASE_URL+'/functions/v1/draft-quote-email',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+SUPABASE_KEY,'apikey':SUPABASE_KEY},
+      body:JSON.stringify({sender,subject:(document.getElementById('qe-subject')||{}).value||'',standardEmail:standard,facts,examples:ex.list})});
+    let data=null;try{data=await res.json();}catch(_){}
+    if(!res.ok||!data||!data.ok||!data.body)throw new Error((data&&data.error)||('HTTP '+res.status));
+    const draft=String(data.body).trim();
+    // Safety check: every link and every dollar figure must have survived.
+    const urls=standard.match(/https?:\/\/\S+/g)||[],money=(standard.match(/\$\s?\d[\d,]*(\.\d+)?/g)||[]).map(m=>m.replace(/\s/g,''));
+    const missUrl=urls.filter(u=>draft.indexOf(u.replace(/[).,]+$/,''))<0),missMoney=money.filter(m=>draft.replace(/\s/g,'').indexOf(m)<0);
+    if(missUrl.length||missMoney.length){
+      if(st){st.style.color='var(--danger,#c0392b)';st.textContent='⚠ The draft left out '+(missUrl.length?'the quote link':'')+(missUrl.length&&missMoney.length?' and ':'')+(missMoney.length?missMoney.join(', '):'')+' — kept your email as it was. Try again, or edit by hand.';}
+      return;
+    }
+    window._qePrevBody=standard;
+    bodyEl.value=draft;try{autoSaveQuoteEmail();}catch(_){}
+    if(st){st.style.color='var(--accent)';st.innerHTML='✓ Drafted in '+escHtml(sender)+'\u2019s style — read it over and edit anything before sending. <a href="#" onclick="qeUndoDraft();return false">↺ Undo</a>';}
+  }catch(e){
+    if(st){st.style.color='var(--amber)';st.textContent='Couldn\u2019t draft it ('+String(e&&e.message||e).slice(0,120)+') — your email is unchanged.';}
+  }finally{if(btn){btn.disabled=false;btn.textContent='✨ Draft it for me';}}
+}
+(function(){const _om=openModal;window.openModal=openModal=function(n){if(n==='quote-email'){window._qePrevBody=null;const st=document.getElementById('qe-draft-status');if(st)st.textContent='';}return _om.apply(this,arguments);};})();
+function qeUndoDraft(){
+  const bodyEl=document.getElementById('qe-body');if(!bodyEl||window._qePrevBody==null)return;
+  bodyEl.value=window._qePrevBody;window._qePrevBody=null;try{autoSaveQuoteEmail();}catch(_){}
+  const st=document.getElementById('qe-draft-status');if(st){st.style.color='var(--text3)';st.textContent='Back to the standard email.';}
 }
 function autoSaveQuoteEmail(){
   // Save current email edits so nothing is lost if the modal is closed. Kept on the lead, keyed by
