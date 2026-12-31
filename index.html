@@ -13770,7 +13770,14 @@ function confirmCompleteMultiDay(paymentState){
   const feeYelp=Number(document.getElementById('cjmd-yelp').value)||0;
   const feeDamage=Number(document.getElementById('cjmd-damage').value)||0;
   const vaults=Number(document.getElementById('cjmd-vaults').value)||0;
-  let paid=document.getElementById('cjmd-paid').value;if((paid===''||paid==null)&&paymentState==='paid')paid=total;
+  // Amount paid must be filled in (2026-12-28, David): a blank box used to be taken as "paid in full",
+  // so a job could be closed as paid when nothing had been recorded. Enter 0 if nothing's been paid yet.
+  {const _pe=document.getElementById('cjmd-paid');const _pv=_pe?String(_pe.value).trim():'';
+   if(_pv===''){showToast('⚠ Enter the amount paid first — type 0 if nothing has been paid yet.');
+     if(_pe){_pe.style.borderColor='var(--danger,#c0392b)';_pe.style.boxShadow='0 0 0 2px rgba(192,57,43,.15)';_pe.focus();
+       _pe.addEventListener('input',function _c(){_pe.style.borderColor='';_pe.style.boxShadow='';_pe.removeEventListener('input',_c);});}
+     return;}}
+  let paid=document.getElementById('cjmd-paid').value;
   const payment=document.getElementById('cjmd-payment').value;
   const insuranceType=document.getElementById('cjmd-insurance-type').value;
   const packing=document.getElementById('cjmd-packing').value;
@@ -21613,17 +21620,35 @@ function _quoteEmailsCollected(){
 // as "general CareMore style". Every link and dollar figure in the current email must still be in the
 // draft, or the draft is not used. Nothing is sent — the office reads, edits and presses Send as before.
 // Needs the draft-quote-email Supabase function (ANTHROPIC_API_KEY, same as parse-lead).
+// How the job was seen (2026-12-31): the estimate type picked when building the quote, else the lead's.
+// Onsite / Video / FaceTime count as seen; Unseen (and rough-quote-only) as not seen; '' = unknown.
+function _qeEstType(q,l){
+  const raw=String((q&&q.estimateType)||((document.getElementById('qb-estimate-type')||{}).value)||(l&&l.estimateType)||'').trim();
+  if(/on\s*-?\s*site|in\s*person/i.test(raw))return 'Onsite';
+  if(/face\s*time/i.test(raw))return 'FaceTime';
+  if(/video|photo|picture/i.test(raw))return 'Video';
+  if(/unseen|rough|summary/i.test(raw))return 'Unseen';
+  return raw;
+}
+function _qeSeen(t){return t==='Onsite'||t==='Video'||t==='FaceTime';}
 function _qeExamples(sender,q,l){
   const norm=x=>String(x||'').trim().toLowerCase();
   const all=[];(db.leads||[]).forEach(ld=>(ld.quoteEmails||[]).forEach(e=>{if(e&&!e.resend&&String(e.body||'').trim().length>40)all.push(e);}));
   const days=((q&&q.days)||[]).length||1,storage=/storage/i.test(String((q&&q.moveType)||(l&&l.moveType)||''));
   const jt=norm((q&&q.moveType)||(l&&l.moveType)),sz=norm(l&&l.size);
-  const score=e=>(storage===!!e.storage?3:0)+((days>1)===!!e.multiDay?2:0)+(jt&&norm(e.jobType)===jt?2:0)+(sz&&norm(e.size)===sz?1:0)+(String(e.at||'')>'2026'?0.5:0);
+  // Same estimate type first; an unseen email is never a model for a seen quote, or the other way round.
+  const et=_qeEstType(q,l),etSeen=_qeSeen(et);
+  const etOf=e=>{const t=String(e.estimateType||'');return /on\s*-?\s*site|in\s*person/i.test(t)?'Onsite':/face\s*time/i.test(t)?'FaceTime':/video|photo|picture/i.test(t)?'Video':/unseen|rough|summary/i.test(t)?'Unseen':t;};
+  const etScore=e=>{if(!et)return 0;const x=etOf(e);if(!x)return 0;if(x===et)return 5;if(etSeen&&_qeSeen(x))return 2;return (et==='Unseen')!==(x==='Unseen')?-8:0;};
+  const score=e=>etScore(e)+(storage===!!e.storage?3:0)+((days>1)===!!e.multiDay?2:0)+(jt&&norm(e.jobType)===jt?2:0)+(sz&&norm(e.size)===sz?1:0)+(String(e.at||'')>'2026'?0.5:0);
   const rank=list=>list.map(e=>({e,sc:score(e)})).sort((a,b)=>b.sc-a.sc||String(b.e.at||'').localeCompare(String(a.e.at||''))).map(x=>x.e);
   const mine=rank(all.filter(e=>norm(e.by)===norm(sender)));
   const others=rank(all.filter(e=>norm(e.by)!==norm(sender)));
   const pick=mine.slice(0,6).concat(mine.length<5?others.slice(0,Math.min(3,6-Math.min(6,mine.length))):[]);
-  return {mine:mine.length,list:pick.map(e=>({who:e.by||'',jobType:e.jobType||'',days:e.days||1,storage:!!e.storage,body:String(e.body||'').slice(0,2500)}))};
+  // Drop opposite-kind examples (seen vs unseen) when there are others to learn from.
+  const okKind=e=>!et||!etOf(e)||((et==='Unseen')===(etOf(e)==='Unseen'));
+  const filtered=pick.filter(okKind);const use=filtered.length>=2?filtered:pick;
+  return {mine:mine.length,estType:et,list:use.map(e=>({who:e.by||'',jobType:e.jobType||'',days:e.days||1,storage:!!e.storage,estimateType:etOf(e)||'',body:String(e.body||'').slice(0,2500)}))};
 }
 async function qeDraftForMe(){
   const bodyEl=document.getElementById('qe-body'),st=document.getElementById('qe-draft-status'),btn=document.getElementById('qe-draft-btn');
@@ -21637,10 +21662,10 @@ async function qeDraftForMe(){
   const d0=((q&&q.days)||[])[0]||{};
   const facts=[(q&&q.moveType)||(l&&l.moveType)||'',(l&&l.size)||'',((q&&q.days)||[]).length>1?((q.days.length)+' days'):'1 day',d0.crew?d0.crew+' movers':''].filter(Boolean).join(' · ');
   if(btn){btn.disabled=true;btn.textContent='✨ Writing…';}
-  if(st){st.style.color='var(--text3)';st.textContent='Writing in '+sender+'\u2019s style'+(ex.mine?' from '+ex.mine+' of their emails':'')+(ex.mine<5?' (plus the general CareMore style)':'')+'…';}
+  if(st){st.style.color='var(--text3)';st.textContent='Writing as '+sender+' \u00b7 '+(ex.estType?ex.estType+' estimate':'estimate type not set \u2014 staying neutral')+(ex.mine?' \u00b7 from '+ex.mine+' of their emails':'')+(ex.mine<5?' (plus the general CareMore style)':'')+'…';}
   try{
     const res=await fetch(SUPABASE_URL+'/functions/v1/draft-quote-email',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+SUPABASE_KEY,'apikey':SUPABASE_KEY},
-      body:JSON.stringify({sender,subject:(document.getElementById('qe-subject')||{}).value||'',standardEmail:standard,facts,examples:ex.list})});
+      body:JSON.stringify({sender,subject:(document.getElementById('qe-subject')||{}).value||'',standardEmail:standard,facts,estimateType:ex.estType||'',examples:ex.list})});
     let data=null;try{data=await res.json();}catch(_){}
     if(!res.ok||!data||!data.ok||!data.body)throw new Error((data&&data.error)||('HTTP '+res.status));
     const draft=String(data.body).trim();
@@ -21653,7 +21678,7 @@ async function qeDraftForMe(){
     }
     window._qePrevBody=standard;
     bodyEl.value=draft;try{autoSaveQuoteEmail();}catch(_){}
-    if(st){st.style.color='var(--accent)';st.innerHTML='✓ Drafted in '+escHtml(sender)+'\u2019s style — read it over and edit anything before sending. <a href="#" onclick="qeUndoDraft();return false">↺ Undo</a>';}
+    if(st){st.style.color='var(--accent)';st.innerHTML='✓ Drafted as '+escHtml(sender)+' \u00b7 '+escHtml(ex.estType?ex.estType+' estimate':'estimate type not set')+' — read it over and edit anything before sending. <a href="#" onclick="qeUndoDraft();return false">↺ Undo</a>';}
   }catch(e){
     if(st){st.style.color='var(--amber)';st.textContent='Couldn\u2019t draft it ('+String(e&&e.message||e).slice(0,120)+') — your email is unchanged.';}
   }finally{if(btn){btn.disabled=false;btn.textContent='✨ Draft it for me';}}
